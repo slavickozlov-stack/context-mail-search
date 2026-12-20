@@ -35,7 +35,7 @@ def clean(text):
 
 class Index:
     def __init__(self, *, encoder=None, ann=False, reranker=None, depth=30,
-                 minimum=None, candidates=100):
+                 minimum=None, candidates=100, shared=False):
         if depth < 1 or candidates < 1:
             raise ValueError("Глубина поиска должна быть положительной")
         self.encoder = encoder
@@ -47,7 +47,7 @@ class Index:
             0.80 if getattr(encoder, "name", "") == "e5" else 0.45)
         self.links = {}
         self.vectors = None
-        self.db = sqlite3.connect(":memory:")
+        self.db = sqlite3.connect(":memory:", check_same_thread=not shared)
         self.db.row_factory = sqlite3.Row
         self.db.execute("""CREATE VIRTUAL TABLE chunks USING fts5(
             title, body, raw UNINDEXED, source UNINDEXED, parent UNINDEXED,

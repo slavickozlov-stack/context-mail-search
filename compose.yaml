@@ -1,0 +1,17 @@
+services:
+  search:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      MAILSEARCH_TOKEN: ${MAILSEARCH_TOKEN:?Set a private token}
+      MAILSEARCH_ENCODER: ${MAILSEARCH_ENCODER:-}
+      MAILSEARCH_RERANK: ${MAILSEARCH_RERANK:-0}
+      MAILSEARCH_ANN: ${MAILSEARCH_ANN:-0}
+    volumes:
+      - ${MAILSEARCH_DATA:?Select a private corpus}:/data:ro
+      - ./.models:/models:ro
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
