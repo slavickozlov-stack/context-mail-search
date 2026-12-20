@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/README.md
+!/mailsearch/
+!/mailsearch/*.py
+!/tests/
+!/tests/*.py
+!/examples/
+!/examples/build_demo.py
+!/examples/judgments.json

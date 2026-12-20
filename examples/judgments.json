@@ -1,0 +1,14 @@
+{
+  "командировка": {
+    "direct": ["travel.eml"],
+    "context": ["order.eml", "budget.txt", "report.eml → расходы.txt"],
+    "related": ["report.eml"],
+    "irrelevant": ["leave.eml"]
+  },
+  "Орион": {
+    "direct": ["launch.eml", "design.md"],
+    "context": ["supply.txt"],
+    "related": [],
+    "irrelevant": ["balloons.txt"]
+  }
+}
