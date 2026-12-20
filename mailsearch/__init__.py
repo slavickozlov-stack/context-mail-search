@@ -52,7 +52,7 @@ class Index:
         self.db = sqlite3.connect(":memory:", check_same_thread=not shared)
         self.db.row_factory = sqlite3.Row
         self.db.execute("""CREATE VIRTUAL TABLE chunks USING fts5(
-            title, body, raw UNINDEXED, source UNINDEXED, parent UNINDEXED,
+            title, body, raw UNINDEXED, source UNINDEXED, parent UNINDEXED, quoted UNINDEXED,
             tokenize = "unicode61 remove_diacritics 0 tokenchars '-'")""")
 
     def close(self):
@@ -87,14 +87,14 @@ class Index:
                         title = clean(doc.title)
                         for passage in passages(doc.body or title):
                             self.db.execute(
-                                "INSERT INTO chunks VALUES (?,?,?,?,?)",
+                                "INSERT INTO chunks VALUES (?,?,?,?,?,?)",
                                 (" ".join(tokens(title)), " ".join(tokens(passage)),
-                                 clean(title + " — " + passage), source, parent))
+                                 clean(title + " — " + passage), source, parent, int(doc.quoted)))
                 except Exception as exc:
                     warnings.append(f"{base}: {exc}")
             if self.encoder is not None:
                 from .neural import VectorIndex
-                rows = list(self.db.execute("SELECT * FROM chunks ORDER BY rowid"))
+                rows = list(self.db.execute("SELECT * FROM chunks WHERE quoted=0 ORDER BY rowid"))
                 vectors = VectorIndex(self.encoder, rows, ann=self.ann, previous=self.vectors)
         links = {}
         for source, target in replies.items():
@@ -109,7 +109,7 @@ class Index:
 
     def _match(self, expression):
         return self.db.execute("""SELECT * FROM chunks WHERE chunks MATCH ?
-            ORDER BY bm25(chunks, 3.0, 1.0), source, rowid""", (expression,))
+            ORDER BY quoted, bm25(chunks, 3.0, 1.0), source, rowid""", (expression,))
 
     @staticmethod
     def _neighbors(rows, query):
@@ -117,7 +117,7 @@ class Index:
         seen, per_file = set(), {}
         for row in rows:
             body = row["body"]
-            if body in seen:
+            if row["quoted"] or body in seen:
                 continue
             seen.add(body)
             words = body.split()
@@ -159,10 +159,14 @@ class Index:
         if mode != "dense" and len(words) == 1:
             for alias in ALIASES.get(words[0], ()):
                 for row in self._match(phrase(tokens(alias))):
+                    if row["quoted"]:
+                        continue
                     add(aliases, row, "context", "Словарь · " + alias)
             for x, y in combinations(self._neighbors(direct, words[0]), 2):
                 expression = f'body : NEAR("{x}" "{y}", 12)'
                 for row in self._match(expression):
+                    if row["quoted"]:
+                        continue
                     add(context, row, "context", f"Общий контекст · {x}, {y}")
         if mode != "lexical" and self.vectors is not None:
             count = len(self.vectors.rows) if exhaustive else self.candidates

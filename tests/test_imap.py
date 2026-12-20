@@ -56,3 +56,17 @@ class IMAPTest(TestCase):
             first.unlink()
             idx.rebuild(folder)
             self.assertEqual(len(idx.search("approved")), 1)
+
+    def test_headers_and_quotes_remain_searchable_but_do_not_expand(self):
+        with TemporaryDirectory() as folder:
+            for i in range(2):
+                Path(folder, f"{i}.eml").write_text(
+                    f"From: Anna <anna@example.org>\nSubject: Re: update\n\n"
+                    f"ok {i}\n> Orion helium cryostat {i}\n-- \nRegional office",encoding="utf-8")
+            Path(folder,"supply.txt").write_text("helium cryostat",encoding="utf-8")
+            idx = Index()
+            self.addCleanup(idx.close)
+            self.assertFalse(idx.rebuild(folder))
+            self.assertEqual(len(idx.search("anna@example.org")),2)
+            self.assertEqual(len(idx.search("Orion")),2)
+            self.assertEqual(len(idx.search("regional",exact=True)),2)

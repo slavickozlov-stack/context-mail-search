@@ -22,6 +22,7 @@ class Document:
     attachment: str = ""
     message_id: str = ""
     reply_to: str = ""
+    quoted: bool = False
 
 
 class VisibleText(HTMLParser):
@@ -113,9 +114,20 @@ def read(path: Path, warnings):
         text = body.get_content()
         if body.get_content_subtype() == "html":
             text = html_text(text)
-    yield Document(str(message.get("Subject", "")), text,
+    title = str(message.get("Subject", ""))
+    headers = [str(message.get(h, "")) for h in ("From", "To", "Cc", "Date")]
+    title = " · ".join(filter(None, [title, *headers]))
+    current, history = [], []
+    signature = False
+    for line in text.splitlines():
+        if line == "-- " or line.strip() == "-----Original Message-----":
+            signature = True
+        (history if signature or line.lstrip().startswith(">") else current).append(line)
+    yield Document(title, "\n".join(current),
                    message_id=str(message.get("Message-ID", "")).strip(),
                    reply_to=str(message.get("In-Reply-To", "")).strip())
+    if history:
+        yield Document("Цитата или подпись", "\n".join(history), quoted=True)
     names = set()
     for i, part in enumerate(message.iter_attachments(), start=1):
         name = part.get_filename() or f"part-{i}"
