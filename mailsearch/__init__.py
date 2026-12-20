@@ -45,6 +45,8 @@ class Index:
         self.candidates = candidates
         self.minimum = minimum if minimum is not None else (
             0.80 if getattr(encoder, "name", "") == "e5" else 0.45)
+        if not -1 <= self.minimum <= 1:
+            raise ValueError("Порог должен быть в диапазоне от -1 до 1")
         self.links = {}
         self.vectors = None
         self.db = sqlite3.connect(":memory:", check_same_thread=not shared)
@@ -93,7 +95,7 @@ class Index:
             if self.encoder is not None:
                 from .neural import VectorIndex
                 rows = list(self.db.execute("SELECT * FROM chunks ORDER BY rowid"))
-                vectors = VectorIndex(self.encoder, rows, ann=self.ann)
+                vectors = VectorIndex(self.encoder, rows, ann=self.ann, previous=self.vectors)
         links = {}
         for source, target in replies.items():
             previous = message_ids.get(target)

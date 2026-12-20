@@ -17,3 +17,4 @@
 !/examples/benchmark.py
 !/examples/benchmark.json
 !/examples/download_models.py
+!/examples/benchmark_ann.py

@@ -41,3 +41,28 @@ class VectorTest(TestCase):
             f.unlink()
             idx.rebuild(folder)
             self.assertEqual(idx.search("самолет"), [])
+
+    def test_reuse_and_prune_vectors_on_refresh(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+        from mailsearch import Index
+        encoder = Stub()
+        encoder.encode = Mock(wraps=encoder.encode)
+        idx = Index(encoder=encoder)
+        self.addCleanup(idx.close)
+        with TemporaryDirectory() as folder:
+            a = Path(folder) / "a.txt"
+            b = Path(folder) / "b.txt"
+            a.write_text("рейс", encoding="utf-8")
+            b.write_text("отель", encoding="utf-8")
+            idx.rebuild(folder)
+            idx.rebuild(folder)
+            self.assertEqual(encoder.encode.call_count, 1)
+            a.write_text("новый рейс", encoding="utf-8")
+            idx.rebuild(folder)
+            self.assertEqual(len(encoder.encode.call_args.args[0]), 1)
+            b.unlink()
+            idx.rebuild(folder)
+            self.assertEqual(len(idx.vectors.rows), 1)
+            self.assertEqual(encoder.encode.call_count, 2)

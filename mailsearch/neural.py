@@ -62,17 +62,25 @@ class Encoder(Model):
 
 
 class VectorIndex:
-    def __init__(self, encoder, rows, *, ann=False):
+    def __init__(self, encoder, rows, *, ann=False, previous=None):
         self.encoder = encoder
         self.rows = rows
         self.graph = None
         if not rows:
             return
-        self.matrix = encoder.encode([r["raw"] for r in rows])
+        # Only reuse text encoded by the very same model instance in this process.
+        # The new matrix owns its memory so a deleted row cannot retain the old matrix.
+        cached = {}
+        if previous is not None and previous.encoder is encoder and previous.rows:
+            cached = {r["raw"]: previous.matrix[i] for i, r in enumerate(previous.rows)}
+        pending = list(dict.fromkeys(r["raw"] for r in rows if r["raw"] not in cached))
+        if pending:
+            cached.update(zip(pending, encoder.encode(pending), strict=True))
+        self.matrix = np.stack([cached[r["raw"]] for r in rows])
         if ann:
             from usearch.index import Index
             self.graph = Index(ndim=self.matrix.shape[1], metric="cos", dtype="f32",
-                               connectivity=16, expansion_add=128, expansion_search=128)
+                               connectivity=16, expansion_add=128, expansion_search=256)
             self.graph.add(np.arange(len(rows), dtype=np.uint64), self.matrix, threads=1)
 
     def search(self, query, limit=100, minimum=-1.0, exhaustive=False):
@@ -81,10 +89,10 @@ class VectorIndex:
         q = self.encoder.encode([query], query=True)[0]
         if self.graph is None or exhaustive:
             ids = np.arange(len(self.rows))
+            scores = self.matrix @ q
         else:
             ids = self.graph.search(q, min(len(self.rows), max(limit*2, 128))).keys.astype(int)
-        scores = (self.matrix if len(ids) == len(self.rows) and self.graph is None
-                  else self.matrix[ids]) @ q
+            scores = self.matrix[ids] @ q
         order = np.lexsort((ids, -scores))[:limit]
         return [(self.rows[ids[i]], float(scores[i])) for i in order if scores[i] >= minimum]
 
