@@ -24,6 +24,10 @@ class Document:
     message_id: str = ""
     reply_to: str = ""
     quoted: bool = False
+    subject: str = ""
+    sender: str = ""
+    recipient: str = ""
+    sent: str = ""
 
 
 class VisibleText(HTMLParser):
@@ -126,9 +130,9 @@ def _read(path: Path, warnings):
         text = body.get_content()
         if body.get_content_subtype() == "html":
             text = html_text(text)
-    title = str(message.get("Subject", ""))
+    subject = str(message.get("Subject", ""))
     headers = [str(message.get(h, "")) for h in ("From", "To", "Cc", "Date")]
-    title = " · ".join(filter(None, [title, *headers]))
+    title = " · ".join(filter(None, [subject, *headers]))
     current, history = [], []
     signature = False
     for line in text.splitlines():
@@ -140,6 +144,10 @@ def _read(path: Path, warnings):
         "\n".join(current),
         message_id=str(message.get("Message-ID", "")).strip(),
         reply_to=str(message.get("In-Reply-To", "")).strip(),
+        subject=subject,
+        sender=headers[0],
+        recipient=headers[1],
+        sent=headers[3],
     )
     if history:
         yield Document("Цитата или подпись", "\n".join(history), quoted=True)

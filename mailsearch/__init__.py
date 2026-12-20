@@ -71,10 +71,10 @@ class Index:
     def close(self):
         self.db.close()
 
-    def rebuild(self, root):
-        return self.rebuild_sources({"": root})
+    def rebuild(self, root, *, catalog=None):
+        return self.rebuild_sources({"": root}, catalog=catalog)
 
-    def rebuild_sources(self, sources, *, progress=None):
+    def rebuild_sources(self, sources, *, progress=None, catalog=None):
         roots = {name: Path(root) for name, root in sources.items()}
         if any(not root.is_dir() for root in roots.values()):
             raise ValueError("Укажите доступную папку с документами")
@@ -104,6 +104,8 @@ class Index:
                         if doc.reply_to:
                             replies[base] = doc.reply_to
                         title = clean(doc.title)
+                        if catalog is not None:
+                            catalog.add(source, parent, path, doc)
                         for passage in passages(doc.body or title):
                             self.db.execute(
                                 "INSERT INTO chunks VALUES (?,?,?,?,?,?)",

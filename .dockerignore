@@ -3,3 +3,5 @@
 !pyproject.toml
 !mailsearch/
 !mailsearch/*.py
+!mailsearch/web/
+!mailsearch/web/*

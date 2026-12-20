@@ -3,6 +3,15 @@
 !/README.md
 !/mailsearch/
 !/mailsearch/*.py
+!/mailsearch/web/
+!/mailsearch/web/*.html
+!/mailsearch/web/*.js
+!/mailsearch/web/*.css
+!/mailsearch/web/*.svg
+!/mailsearch/web/*.png
+!/mailsearch/web/*.woff2
+!/mailsearch/web/LICENSE
+!/examples/web_demo.py
 !/tests/
 !/tests/*.py
 !/examples/

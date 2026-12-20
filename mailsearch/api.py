@@ -4,17 +4,23 @@ import json
 import os
 import threading
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from datetime import date
 from hmac import compare_digest
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import Index
+from .catalog import Catalog
+
+WEB = Path(__file__).with_name("web")
 
 
 class Search(BaseModel):
@@ -25,6 +31,17 @@ class Search(BaseModel):
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=20, ge=1, le=100)
     snapshot: str | None = None
+    kind: Literal["all", "mail", "attachment", "document"] = "all"
+    order: Literal["relevance", "newest", "oldest"] = "relevance"
+    since: date | None = None
+    until: date | None = None
+    sender: str = Field(default="", max_length=256)
+    details: bool = False
+
+
+class Preview(BaseModel):
+    source: str
+    snapshot: str
 
 
 def configured_index():
@@ -96,20 +113,26 @@ class Corpus:
     folder: Path
     snapshot: str = ""
     warnings: int = 0
+    catalog: Catalog = field(default_factory=Catalog, init=False)
 
     def refresh(self):
         if self.folder.is_symlink() or self.folder.resolve() != self.folder:
             raise RuntimeError("Папка источника изменилась")
-        warnings = self.index.rebuild(self.folder)
+        catalog = Catalog()
+        warnings = self.index.rebuild(self.folder, catalog=catalog)
+        self.catalog = catalog
         self.snapshot = uuid4().hex
         self.warnings = len(warnings)
         return {"snapshot": self.snapshot, "warnings": self.warnings}
 
 
 def create_app():
+    return _server(permissions())
+
+
+def _server(grants, *, demo=False):
     # Keep one copy of model weights. All access to the shared encoder is serialized.
     lock = threading.Lock()
-    grants = permissions()
     collections = {}
 
     @asynccontextmanager
@@ -120,7 +143,7 @@ def create_app():
                 if grant.folder in collections:
                     continue
                 if base is None:
-                    index = base = configured_index()
+                    index = base = Index(shared=True) if demo else configured_index()
                 else:
                     index = Index(
                         encoder=base.encoder,
@@ -146,11 +169,28 @@ def create_app():
         openapi_url=None,
     )
 
+    app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+
+    @app.get("/")
+    def home():
+        return FileResponse(WEB / "index.html", headers={
+            "Content-Security-Policy": "default-src 'self'; object-src 'none'; "
+                                       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "no-store",
+        })
+
+    @app.get("/ui-mode")
+    def ui_mode():
+        return {"demo": demo}
+
     def verify(
         credentials: Annotated[
             HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
         ],
     ):
+        if demo:
+            return grants[None]
         if credentials:
             supplied = credentials.credentials.encode()
             for token, grant in grants.items():
@@ -171,6 +211,36 @@ def create_app():
         with lock:
             return collections[grant.folder].refresh()
 
+    @app.get("/v1/info")
+    def info(response: Response, grant: Access):
+        response.headers["Cache-Control"] = "no-store"
+        with lock:
+            corpus = collections[grant.folder]
+            return {
+                "can_reindex": grant.editor,
+                "sources": len(corpus.catalog.items),
+                "warnings": corpus.warnings,
+                "snapshot": corpus.snapshot,
+                "encoder": getattr(corpus.index.encoder, "name", None),
+            }
+
+    @app.post("/v1/preview")
+    def preview(request: Preview, response: Response, grant: Access):
+        response.headers["Cache-Control"] = "no-store"
+        with lock:
+            corpus = collections[grant.folder]
+            if request.snapshot != corpus.snapshot:
+                raise HTTPException(409, "Индекс изменился. Повторите поиск.")
+            catalog = corpus.catalog
+            name = request.source
+            if name not in catalog.items:
+                raise HTTPException(404, "Источник не найден")
+            return {
+                **catalog.items[name], "source": name, "text": catalog.text[name],
+                "truncated": name in catalog.truncated,
+                "attachments": [s for s, m in catalog.items.items() if m["parent"] == name],
+            }
+
     @app.post("/v1/search")
     def search(request: Search, response: Response, grant: Access):
         response.headers["Cache-Control"] = "no-store"
@@ -184,13 +254,20 @@ def create_app():
                 )
             except ValueError:
                 raise HTTPException(422, "Проверьте запрос и настройки поиска") from None
+            hits, counts = corpus.catalog.filter(hits, request)
             end = request.offset + request.limit
-            return {
+            page = hits[request.offset : end]
+            result = {
                 "snapshot": corpus.snapshot,
                 "warnings": corpus.warnings,
                 "total": len(hits),
                 "next_offset": end if end < len(hits) else None,
-                "hits": [asdict(h) for h in hits[request.offset : end]],
+                "hits": [asdict(h) for h in page],
             }
+            if request.details:
+                result["counts"] = counts
+                for entry in result["hits"]:
+                    entry.update(corpus.catalog.items[entry["source"]])
+            return result
 
     return app

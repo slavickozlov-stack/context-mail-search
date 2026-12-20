@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Контекст — Поиск по архиву</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="top">
+      <a class="brand" href="/" aria-label="Контекст, к поиску">
+        <img src="/assets/mark.svg" alt="">
+        <span>Контекст</span>
+      </a>
+      <nav aria-label="Разделы">
+        <button data-page="search" aria-current="page"><i data-icon="search"></i>Поиск</button>
+        <button data-page="saved"><i data-icon="bookmark"></i>Избранное</button>
+        <button data-page="history"><i data-icon="history"></i>История</button>
+      </nav>
+      <div class="tools">
+        <span id="status">Подключение…</span>
+        <button class="icon" id="settings" title="Настройки архива" aria-label="Настройки архива"><i data-icon="settings"></i></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="cover" aria-labelledby="heading">
+      <canvas id="flow" aria-hidden="true"></canvas>
+      <h1 id="heading">Поиск по архиву</h1>
+      <form id="search" role="search">
+        <i data-icon="search"></i>
+        <input id="query" type="text" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Поиск по письмам и документам" aria-label="Введите запрос" required>
+        <button class="icon" type="button" id="clear" aria-label="Очистить запрос" title="Очистить запрос" hidden><i data-icon="x"></i></button>
+        <button type="button" id="filters" title="Фильтры" aria-label="Фильтры" aria-haspopup="dialog"><i data-icon="sliders"></i><span>Фильтры</span></button>
+        <button class="primary" type="submit">Найти<i data-icon="arrow"></i></button>
+      </form>
+      <div id="scope" role="status" hidden><i data-icon="database"></i><span id="scopeText"></span></div>
+    </section>
+    <div class="content">
+      <div id="chips" hidden></div>
+      <div class="bar" id="bar" hidden>
+        <div id="kinds" aria-label="Тип источника" role="group"></div>
+        <label id="sorting"><i data-icon="sort"></i><span id="orderText">По релевантности</span><i data-icon="down"></i>
+          <select id="order" aria-label="Сортировка">
+            <option value="relevance">По релевантности</option>
+            <option value="newest">Сначала новые</option>
+            <option value="oldest">Сначала старые</option>
+          </select>
+        </label>
+      </div>
+      <div id="notice" role="status"></div>
+      <div id="results"></div>
+      <button class="secondary" id="more" hidden>Показать ещё</button>
+    </div>
+  </main>
+
+  <dialog id="filterDialog" aria-labelledby="filterTitle">
+    <form id="filterForm">
+      <div class="dialogHeader"><h2 id="filterTitle">Фильтры поиска</h2><button class="icon" type="button" data-close aria-label="Закрыть"><i data-icon="x"></i></button></div>
+      <label>Отправитель<input name="sender" maxlength="256" placeholder="Имя или адрес почты" autocomplete="off"></label>
+      <div class="dates">
+        <label>С даты<input name="since" type="date"></label>
+        <label>По дату<input name="until" type="date"></label>
+      </div>
+      <p>Для писем и вложений учитывается дата отправки, для документов — дата изменения.</p>
+      <label class="check"><input name="direct" type="checkbox">Только прямые совпадения</label>
+      <div class="actions"><button type="button" class="secondary" id="reset">Сбросить</button><button class="primary">Применить</button></div>
+    </form>
+  </dialog>
+  <dialog id="account" aria-labelledby="accountTitle">
+    <div class="dialogHeader"><h2 id="accountTitle">Настройки архива</h2><button class="icon" data-close aria-label="Закрыть"><i data-icon="x"></i></button></div>
+    <form id="login">
+      <label>Ключ доступа к архиву<input id="token" autocomplete="off" type="password" placeholder="Введите ключ" required></label>
+      <p>Ключ используется только в этой вкладке до перезагрузки страницы.</p>
+      <button class="primary">Подключиться</button>
+    </form>
+    <div id="archive" hidden>
+      <div id="details"></div>
+      <p>Избранное и история хранятся в памяти вкладки до перезагрузки страницы. Обновление индекса очистит закладки.</p>
+      <div class="actions"><button class="secondary" id="logout">Выйти</button><button class="primary" id="reindex"><i data-icon="refresh"></i>Обновить индекс</button></div>
+    </div>
+    <div id="accountNotice" role="status"></div>
+  </dialog>
+  <dialog id="reader" aria-label="Просмотр источника">
+    <div class="dialogHeader">
+      <button class="icon" id="back" aria-label="Назад" hidden><i data-icon="back"></i></button>
+      <span id="readKind"></span>
+      <button class="icon" id="copy" aria-label="Копировать текст" title="Копировать текст"><i data-icon="copy"></i></button>
+      <button class="icon" data-close aria-label="Закрыть"><i data-icon="x"></i></button>
+    </div>
+    <div id="preview"></div>
+  </dialog>
+  <div role="status" id="toast" hidden></div>
+</body>
+</html>

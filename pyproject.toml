@@ -24,5 +24,8 @@ mailsearch = "mailsearch.__main__:main"
 [tool.setuptools]
 packages = ["mailsearch"]
 
+[tool.setuptools.package-data]
+mailsearch = ["web/*"]
+
 [tool.ruff]
 line-length = 100
