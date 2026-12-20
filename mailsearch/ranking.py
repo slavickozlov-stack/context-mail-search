@@ -1,4 +1,5 @@
 """Weighted reciprocal rank fusion. One vote per source and channel."""
+
 from collections import defaultdict
 from dataclasses import replace
 from math import isfinite
@@ -23,8 +24,10 @@ def fuse(channels, k=60):
             scores[hit.source] += weight / (k + len(seen))
             best.setdefault(hit.source, hit)
             evidence[hit.source].append(hit.reason)
-    return [replace(best[name], score=scores[name], reason=" · ".join(evidence[name]))
-            for name in sorted(best, key=lambda n: (-scores[n], n))]
+    return [
+        replace(best[name], score=scores[name], reason=" · ".join(evidence[name]))
+        for name in sorted(best, key=lambda n: (-scores[n], n))
+    ]
 
 
 def rerank(query, hits, model, depth):
@@ -35,4 +38,4 @@ def rerank(query, hits, model, depth):
     if len(values) != len(head) or not all(isfinite(x) for x in values):
         raise ValueError("Некорректный ответ модели ранжирования")
     ranked = [replace(h, pair_score=float(s)) for h, s in zip(head, values)]
-    return sorted(ranked, key=lambda hit: -hit.pair_score) + hits[len(head):]
+    return sorted(ranked, key=lambda hit: -hit.pair_score) + hits[len(head) :]

@@ -1,10 +1,11 @@
 """One private in-memory index per input folder."""
+
+import re
+import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
-import re
-import sqlite3
 
 from .ranking import fuse, rerank
 from .readers import read
@@ -24,7 +25,7 @@ class Hit:
 def passages(text):
     words = text.split()
     for start in range(0, len(words), 64):
-        yield " ".join(words[start:start + 80])
+        yield " ".join(words[start : start + 80])
         if start + 80 >= len(words):
             break
 
@@ -34,8 +35,17 @@ def clean(text):
 
 
 class Index:
-    def __init__(self, *, encoder=None, ann=False, reranker=None, depth=30,
-                 minimum=None, candidates=100, shared=False):
+    def __init__(
+        self,
+        *,
+        encoder=None,
+        ann=False,
+        reranker=None,
+        depth=30,
+        minimum=None,
+        candidates=100,
+        shared=False,
+    ):
         if depth < 1 or candidates < 1:
             raise ValueError("Глубина поиска должна быть положительной")
         self.encoder = encoder
@@ -43,8 +53,11 @@ class Index:
         self.reranker = reranker
         self.depth = depth
         self.candidates = candidates
-        self.minimum = minimum if minimum is not None else (
-            0.80 if getattr(encoder, "name", "") == "e5" else 0.45)
+        self.minimum = (
+            minimum
+            if minimum is not None
+            else (0.80 if getattr(encoder, "name", "") == "e5" else 0.45)
+        )
         if not -1 <= self.minimum <= 1:
             raise ValueError("Порог должен быть в диапазоне от -1 до 1")
         self.links = {}
@@ -73,27 +86,32 @@ class Index:
                 if any(part.startswith(".") for part in relative.parts):
                     continue
                 base = clean(str(relative))
-                try:
-                    for doc in read(path, warnings):
-                        source = base
-                        parent = ""
-                        if doc.attachment:
-                            parent = base
-                            source += " → " + clean(doc.attachment)
-                        if doc.message_id:
-                            message_ids.setdefault(doc.message_id, base)
-                        if doc.reply_to:
-                            replies[base] = doc.reply_to
-                        title = clean(doc.title)
-                        for passage in passages(doc.body or title):
-                            self.db.execute(
-                                "INSERT INTO chunks VALUES (?,?,?,?,?,?)",
-                                (" ".join(tokens(title)), " ".join(tokens(passage)),
-                                 clean(title + " — " + passage), source, parent, int(doc.quoted)))
-                except Exception as exc:
-                    warnings.append(f"{base}: {exc}")
+                for doc in read(path, warnings):
+                    source = base
+                    parent = ""
+                    if doc.attachment:
+                        parent = base
+                        source += " → " + clean(doc.attachment)
+                    if doc.message_id:
+                        message_ids.setdefault(doc.message_id, base)
+                    if doc.reply_to:
+                        replies[base] = doc.reply_to
+                    title = clean(doc.title)
+                    for passage in passages(doc.body or title):
+                        self.db.execute(
+                            "INSERT INTO chunks VALUES (?,?,?,?,?,?)",
+                            (
+                                " ".join(tokens(title)),
+                                " ".join(tokens(passage)),
+                                clean(title + " — " + passage),
+                                source,
+                                parent,
+                                int(doc.quoted),
+                            ),
+                        )
             if self.encoder is not None:
                 from .neural import VectorIndex
+
                 rows = list(self.db.execute("SELECT * FROM chunks WHERE quoted=0 ORDER BY rowid"))
                 vectors = VectorIndex(self.encoder, rows, ann=self.ann, previous=self.vectors)
         links = {}
@@ -108,8 +126,11 @@ class Index:
         return [clean(w) for w in warnings]
 
     def _match(self, expression):
-        return self.db.execute("""SELECT * FROM chunks WHERE chunks MATCH ?
-            ORDER BY quoted, bm25(chunks, 3.0, 1.0), source, rowid""", (expression,))
+        return self.db.execute(
+            """SELECT * FROM chunks WHERE chunks MATCH ?
+            ORDER BY quoted, bm25(chunks, 3.0, 1.0), source, rowid""",
+            (expression,),
+        )
 
     @staticmethod
     def _neighbors(rows, query):
@@ -124,13 +145,15 @@ class Index:
             for i, word in enumerate(words):
                 if word != query:
                     continue
-                window = words[max(0, i - 12):i + 13]
-                terms = {w for w in window if len(w) >= 5 and w.isalpha()
-                         and w != query and w not in STOP}
+                window = words[max(0, i - 12) : i + 13]
+                terms = {
+                    w
+                    for w in window
+                    if len(w) >= 5 and w.isalpha() and w != query and w not in STOP
+                }
                 per_file.setdefault(row["parent"] or row["source"], set()).update(terms)
         counts = Counter(w for terms in per_file.values() for w in terms)
-        return sorted((w for w in counts if counts[w] >= 2),
-                      key=lambda w: (-counts[w], w))[:6]
+        return sorted((w for w in counts if counts[w] >= 2), key=lambda w: (-counts[w], w))[:6]
 
     def search(self, query, *, exact=False, mode="hybrid", exhaustive=False):
         words = list(tokens(query))
@@ -148,8 +171,10 @@ class Index:
             name = row["source"]
             bucket.append(Hit(name, group, row["raw"], reason))
             if row["parent"]:
-                parents.setdefault(row["parent"], Hit(
-                    row["parent"], "related", row["raw"], "Совпадение во вложении " + name))
+                parents.setdefault(
+                    row["parent"],
+                    Hit(row["parent"], "related", row["raw"], "Совпадение во вложении " + name),
+                )
 
         if exact or mode != "dense":
             for row in direct:
@@ -175,8 +200,9 @@ class Index:
 
         # IDs favor literal matches. Never truncate the full lexical list.
         code = any(c.isdigit() for c in query)
-        hits = fuse([(3 if code else 1.2, literal), (1.0, semantic),
-                     (0.9, aliases), (0.6, context)])
+        hits = fuse(
+            [(3 if code else 1.2, literal), (1.0, semantic), (0.9, aliases), (0.6, context)]
+        )
         if self.reranker is not None:
             hits = rerank(query, hits, self.reranker, self.depth)
         present = {h.source for h in hits}
@@ -184,9 +210,11 @@ class Index:
             for neighbor in sorted(self.links.get(name, ())):
                 if neighbor in present or neighbor in parents:
                     continue
-                row = self.db.execute("SELECT raw FROM chunks WHERE source=? LIMIT 1",
-                                      (neighbor,)).fetchone()
+                row = self.db.execute(
+                    "SELECT raw FROM chunks WHERE source=? LIMIT 1", (neighbor,)
+                ).fetchone()
                 if row:
-                    parents[neighbor] = Hit(neighbor, "related", row["raw"],
-                                            "Цепочка переписки · " + name)
+                    parents[neighbor] = Hit(
+                        neighbor, "related", row["raw"], "Цепочка переписки · " + name
+                    )
         return hits + [p for name, p in parents.items() if name not in present]

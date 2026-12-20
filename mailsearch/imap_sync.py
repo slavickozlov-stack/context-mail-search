@@ -1,12 +1,13 @@
 """Opt-in, read-only IMAP export. Never invoked by the search API."""
+
 import argparse
 import getpass
 import imaplib
 import os
-from pathlib import Path
 import re
 import ssl
 import tempfile
+from pathlib import Path
 
 from .readers import MAX_BYTES
 
@@ -67,9 +68,11 @@ def main():
     target = args.destination.expanduser().resolve()
     account = f"{args.host}:{args.port}/{args.user}"
     import hashlib
+
     folder = target / hashlib.sha256(account.encode()).hexdigest()[:24]
-    with imaplib.IMAP4_SSL(args.host, args.port, ssl_context=ssl.create_default_context(),
-                           timeout=40) as client:
+    with imaplib.IMAP4_SSL(
+        args.host, args.port, ssl_context=ssl.create_default_context(), timeout=40
+    ) as client:
         client.login(args.user, password)
         root, new, skipped = export(client, folder, limit=args.limit)
     print(f"{root} · новых {new} · пропусков {skipped}")

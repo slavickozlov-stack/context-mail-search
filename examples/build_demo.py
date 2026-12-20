@@ -1,4 +1,5 @@
 """Generate a small, entirely fictional offline mailbox."""
+
 from email.message import EmailMessage
 from pathlib import Path
 

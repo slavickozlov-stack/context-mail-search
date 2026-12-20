@@ -7,6 +7,7 @@ class Stub:
 
     def encode(self, texts, query=False):
         from mailsearch.neural import normalized
+
         return normalized([[1, 0] if "рейс" in t or query else [0, 1] for t in texts])
 
 
@@ -14,6 +15,7 @@ class Stub:
 class VectorTest(TestCase):
     def test_flat(self):
         from mailsearch.neural import VectorIndex
+
         rows = [{"raw": "отель"}, {"raw": "рейс"}]
         v = VectorIndex(Stub(), rows)
         self.assertEqual(v.search("самолет", minimum=0.1), [(rows[1], 1.0)])
@@ -22,6 +24,7 @@ class VectorTest(TestCase):
     @skipUnless(find_spec("usearch"), "install [neural]")
     def test_ann(self):
         from mailsearch.neural import VectorIndex
+
         rows = [{"raw": "отель"}, {"raw": "рейс"}]
         v = VectorIndex(Stub(), rows, ann=True)
         self.assertEqual(v.search("самолет"), v.search("самолет", exhaustive=True))
@@ -29,7 +32,9 @@ class VectorTest(TestCase):
     def test_end_to_end_and_rebuild(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
+
         from mailsearch import Index
+
         idx = Index(encoder=Stub())
         self.addCleanup(idx.close)
         with TemporaryDirectory() as folder:
@@ -46,7 +51,9 @@ class VectorTest(TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from unittest.mock import Mock
+
         from mailsearch import Index
+
         encoder = Stub()
         encoder.encode = Mock(wraps=encoder.encode)
         idx = Index(encoder=encoder)

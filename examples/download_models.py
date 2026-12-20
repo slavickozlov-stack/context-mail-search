@@ -1,10 +1,10 @@
 """Install only the selected ONNX/tokenizer/OCR files, verifying every byte."""
+
 import argparse
 import hashlib
-from pathlib import Path
 import tempfile
+from pathlib import Path
 from urllib.request import urlopen
-
 
 SOURCES = {
     "bge": "https://huggingface.co/Xenova/bge-m3/resolve/4de13258303883538bd53b696b452bf8099f0858/",
@@ -39,7 +39,9 @@ def install(root, key, check=False):
         if target.exists() or check:
             verify(target, digest)
         else:
-            url = SOURCES[key] + ("onnx/model_quantized.onnx" if filename=="model.onnx" else filename)
+            url = SOURCES[key] + (
+                "onnx/model_quantized.onnx" if filename == "model.onnx" else filename
+            )
             target.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
                 partial = Path(tmp) / filename

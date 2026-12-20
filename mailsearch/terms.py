@@ -1,6 +1,7 @@
 """Conservative Russian word families. No opaque substring matches."""
-from functools import lru_cache
+
 import re
+from functools import lru_cache
 from unicodedata import normalize
 
 TOKEN = re.compile(r"[^\W_]+(?:[-‐‑–][^\W_]+)*")
@@ -13,23 +14,55 @@ FAMILIES = {
     "поставка": ("поставк", "а и е у ой ам ами ах"),
     "отпуск": ("отпуск", "- а у ом е ов ам ами ах"),
 }
-FORMS = {stem + end.strip("-"): lemma for lemma, (stem, ends) in FAMILIES.items()
-         for end in ends.split()}
-FORMS.update({"командировок": "командировка", "поездок": "поездка",
-              "поставок": "поставка"})
+FORMS = {
+    stem + end.strip("-"): lemma for lemma, (stem, ends) in FAMILIES.items() for end in ends.split()
+}
+FORMS.update({"командировок": "командировка", "поездок": "поездка", "поставок": "поставка"})
 
 # Each expression must match within a single passage.
 ALIASES = {
-    "командировка": ("служебная поездка", "служебную поездку", "служебной поездке",
-                     "деловая поездка", "командировочные", "суточные", "business trip"),
+    "командировка": (
+        "служебная поездка",
+        "служебную поездку",
+        "служебной поездке",
+        "деловая поездка",
+        "командировочные",
+        "суточные",
+        "business trip",
+    ),
     "оплата": ("перечислить средства", "платежное поручение", "оплатить", "payment"),
     "договор": ("контракт", "соглашение сторон", "contract"),
     "поставка": ("отгрузка", "доставка товара", "shipment"),
     "отпуск": ("дни отдыха", "annual leave"),
 }
-STOP = set("будет будут было были после перед через также работу работы письмо "
-           "проект проекту проекта прошу нужно направляю спасибо добрый сегодня "
-           "этого который можно приложение вложении этого согласовать".split())
+STOP = {
+    "будет",
+    "будут",
+    "были",
+    "было",
+    "вложении",
+    "добрый",
+    "который",
+    "можно",
+    "направляю",
+    "нужно",
+    "перед",
+    "письмо",
+    "после",
+    "приложение",
+    "проект",
+    "проекта",
+    "проекту",
+    "прошу",
+    "работу",
+    "работы",
+    "сегодня",
+    "согласовать",
+    "спасибо",
+    "также",
+    "через",
+    "этого",
+}
 
 
 @lru_cache(maxsize=1)
@@ -60,4 +93,4 @@ def tokens(text):
 
 def phrase(words):
     # Only tokenizer output reaches FTS, always quoted as a phrase.
-    return '"' + ' '.join(words) + '"'
+    return '"' + " ".join(words) + '"'

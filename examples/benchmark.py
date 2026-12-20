@@ -1,7 +1,8 @@
 """Run from the root with python -m examples.benchmark."""
+
 import argparse
-from email.message import EmailMessage
 import json
+from email.message import EmailMessage
 from math import log2
 from pathlib import Path
 from statistics import mean, median
@@ -45,7 +46,8 @@ def evaluate(idx, queries, mode):
         times.append(1000 * (perf_counter() - start))
         scores.append(metrics([h.source for h in hits], gold))
     return {k: round(mean(s[k] for s in scores), 4) for k in scores[0]} | {
-        "median_ms": round(median(times), 1)}
+        "median_ms": round(median(times), 1)
+    }
 
 
 def run(root, models, rerank):
@@ -55,6 +57,7 @@ def run(root, models, rerank):
         encoder = None
         if name:
             from mailsearch.neural import Encoder
+
             encoder = Encoder(".models", name)
         idx = Index(encoder=encoder)
         try:
@@ -68,6 +71,7 @@ def run(root, models, rerank):
                 results[f"{name}-{mode}"] = evaluate(idx, queries, mode)
             if rerank and name == "bge":
                 from mailsearch.neural import Reranker
+
                 idx.reranker = Reranker(".models/rank-int8")
                 results["bge-reranked"] = evaluate(idx, queries, "hybrid")
         finally:

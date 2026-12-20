@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from examples.build_demo import build
 from mailsearch import Index
@@ -22,8 +22,12 @@ class SearchTest(unittest.TestCase):
         for query, groups in json.loads(path.read_text(encoding="utf-8")).items():
             with self.subTest(query=query):
                 hits = self.index.search(query)
-                expected = {name: group for group, names in groups.items()
-                            if group != "irrelevant" for name in names}
+                expected = {
+                    name: group
+                    for group, names in groups.items()
+                    if group != "irrelevant"
+                    for name in names
+                }
                 self.assertEqual({h.source: h.group for h in hits}, expected)
                 self.assertEqual(len(hits), len(expected))
                 self.assertTrue(all(h.snippet and h.reason for h in hits))
@@ -48,17 +52,21 @@ class SearchTest(unittest.TestCase):
         (self.root / ".private").mkdir()
         (self.root / ".private/hidden.txt").write_text("Орион", encoding="utf-8")
         (self.root / "page.html").write_text(
-            "<script>Орион</script><p>Счёт к оплате</p>", encoding="utf-8")
+            "<script>Орион</script><p>Счёт к оплате</p>", encoding="utf-8"
+        )
         self.index.rebuild(self.root)
         self.assertFalse(self.index.search("Орион"))
         self.assertEqual(self.index.search("счет")[0].source, "page.html")
 
     def test_docx_split_runs_and_corrupt_file(self):
         from zipfile import ZipFile
+
         with ZipFile(self.root / "акт.docx", "w") as archive:
-            archive.writestr("word/document.xml",
-                             '<w:document xmlns:w="urn:test"><w:p><w:r><w:t>Дого</w:t>'
-                             '</w:r><w:r><w:t>вор</w:t></w:r></w:p></w:document>')
+            archive.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="urn:test"><w:p><w:r><w:t>Дого</w:t>'
+                "</w:r><w:r><w:t>вор</w:t></w:r></w:p></w:document>",
+            )
         (self.root / "broken.docx").write_bytes(b"not a zip")
         warnings = self.index.rebuild(self.root)
         self.assertEqual(len(warnings), 1)
@@ -67,6 +75,7 @@ class SearchTest(unittest.TestCase):
 
     def test_html_mail_and_same_name_attachments(self):
         from email.message import EmailMessage
+
         msg = EmailMessage()
         msg["Subject"] = "Заказ"
         msg.set_content("<p>Отпуск</p>", subtype="html")
@@ -88,8 +97,27 @@ class SearchTest(unittest.TestCase):
             self.index.search("...")
 
     def test_late_passage_and_direct_only(self):
-        (self.root / "long.txt").write_text(
-            "слово " * 400 + "Служебная поездка", encoding="utf-8")
+        (self.root / "long.txt").write_text("слово " * 400 + "Служебная поездка", encoding="utf-8")
         self.index.rebuild(self.root)
         self.assertFalse(self.index.search("командировка", exact=True))
         self.assertIn("Служебная поездка", self.index.search("командировка")[0].snippet)
+
+    def test_index_write_failure_keeps_previous_snapshot(self):
+        import sqlite3
+
+        path = self.root / "project.txt"
+        path.write_text("Орион", encoding="utf-8")
+        self.index.rebuild(self.root)
+        path.write_text("Вега", encoding="utf-8")
+
+        def deny_insert(action, table, column, db, trigger):
+            if action == sqlite3.SQLITE_INSERT and table == "chunks":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        self.index.db.set_authorizer(deny_insert)
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.index.rebuild(self.root)
+        self.index.db.set_authorizer(None)
+        self.assertEqual(len(self.index.search("Орион")), 1)
+        self.assertFalse(self.index.search("Вега"))

@@ -1,7 +1,7 @@
-from importlib.util import find_spec
 import os
-from pathlib import Path
 import secrets
+from importlib.util import find_spec
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
@@ -14,20 +14,24 @@ class ApiTest(TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.token = secrets.token_hex(32)
-        env = patch.dict(os.environ, {"MAILSEARCH_ROOT": tmp.name,
-                                     "MAILSEARCH_TOKEN": self.token}, clear=True)
+        env = patch.dict(
+            os.environ, {"MAILSEARCH_ROOT": tmp.name, "MAILSEARCH_TOKEN": self.token}, clear=True
+        )
         env.start()
         self.addCleanup(env.stop)
 
     def test_require_secret(self):
         from mailsearch.api import create_app
+
         del os.environ["MAILSEARCH_TOKEN"]
         with self.assertRaises(RuntimeError):
             create_app()
 
     def test_search_auth_paging_and_deletion(self):
         from fastapi.testclient import TestClient
+
         from mailsearch.api import create_app
+
         for n in range(3):
             (self.root / str(n)).with_suffix(".txt").write_text("invoice", encoding="utf-8")
         with TestClient(create_app()) as api:

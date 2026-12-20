@@ -1,4 +1,5 @@
 """Read local files without following links or unpacking attachments on disk."""
+
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
@@ -8,7 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from .formats import EXTRA, sections, check_office
+from .formats import EXTRA, check_office, sections
 
 MAX_BYTES = 16 * 1024 * 1024
 TEXT = {".txt", ".md", ".csv", ".html", ".htm"}
@@ -56,22 +57,24 @@ def html_text(content):
 def extract(data, suffix, charset=None):
     if suffix == ".docx":
         check_office(data)
-        with ZipFile(BytesIO(data)) as archive:
-            with archive.open("word/document.xml") as stream:
-                raw = stream.read(MAX_BYTES + 1)
+        with ZipFile(BytesIO(data)) as archive, archive.open("word/document.xml") as stream:
+            raw = stream.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES or b"<!DOCTYPE" in raw.upper():
             raise ValueError("Недопустимый XML или превышен лимит DOCX")
         xml = ET.fromstring(raw)
-        return "\n".join("".join(t.text or "" for t in p.iterfind(".//{*}t"))
-                         for p in xml.iterfind(".//{*}p"))
+        return "\n".join(
+            "".join(t.text or "" for t in p.iterfind(".//{*}t")) for p in xml.iterfind(".//{*}p")
+        )
     text = data.decode(charset or "utf-8-sig")
     return html_text(text) if suffix in {".html", ".htm"} else text
 
 
 def unpack(data, name, warnings, *, attachment="", charset=None):
     suffix = Path(name).suffix.lower()
+
     def warn(reason):
         warnings.append(f"{name}: {reason}")
+
     if suffix == ".zip":
         check_office(data)
         with ZipFile(BytesIO(data)) as archive:
@@ -85,17 +88,26 @@ def unpack(data, name, warnings, *, attachment="", charset=None):
                 member = name + " / " + info.filename
                 try:
                     yield from unpack(archive.read(info), member, warnings, attachment=member)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - isolate individual parser failures
                     warn(f"{member}: {exc}")
     elif suffix in EXTRA:
         for location, text in sections(data, suffix, warn):
             yield Document(f"{name} · {location}", text, attachment)
     else:
-        yield Document(name if attachment else Path(name).stem,
-                       extract(data, suffix, charset), attachment)
+        yield Document(
+            name if attachment else Path(name).stem, extract(data, suffix, charset), attachment
+        )
 
 
 def read(path: Path, warnings):
+    # Isolate third-party parser failures at the input boundary only.
+    try:
+        yield from _read(path, warnings)
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"{path.name}: {exc}")
+
+
+def _read(path: Path, warnings):
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED:
         warnings.append(f"{path.name}: формат не поддерживается")
@@ -123,9 +135,12 @@ def read(path: Path, warnings):
         if line == "-- " or line.strip() == "-----Original Message-----":
             signature = True
         (history if signature or line.lstrip().startswith(">") else current).append(line)
-    yield Document(title, "\n".join(current),
-                   message_id=str(message.get("Message-ID", "")).strip(),
-                   reply_to=str(message.get("In-Reply-To", "")).strip())
+    yield Document(
+        title,
+        "\n".join(current),
+        message_id=str(message.get("Message-ID", "")).strip(),
+        reply_to=str(message.get("In-Reply-To", "")).strip(),
+    )
     if history:
         yield Document("Цитата или подпись", "\n".join(history), quoted=True)
     names = set()
@@ -142,8 +157,13 @@ def read(path: Path, warnings):
             warnings.append(f"{path.name} → {name}: формат вложения не поддерживается")
             continue
         try:
-            yield from unpack(part.get_payload(decode=True) or b"", name, warnings,
-                              attachment=name, charset=part.get_content_charset())
-        except Exception as exc:
+            yield from unpack(
+                part.get_payload(decode=True) or b"",
+                name,
+                warnings,
+                attachment=name,
+                charset=part.get_content_charset(),
+            )
+        except Exception as exc:  # noqa: BLE001 - isolate individual parser failures
             warnings.append(f"{path.name} → {name}: {exc}")
             continue

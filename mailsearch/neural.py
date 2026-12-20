@@ -1,4 +1,5 @@
 """Offline inference. No dynamic code or downloads from model repositories."""
+
 from pathlib import Path
 
 import numpy as np
@@ -6,8 +7,8 @@ import numpy as np
 
 class Model:
     def __init__(self, path, *, batch=8):
-        from tokenizers import Tokenizer
         import onnxruntime as ort
+        from tokenizers import Tokenizer
 
         path = Path(path)
         self.tokenizer = Tokenizer.from_file(str(path / "tokenizer.json"))
@@ -15,13 +16,14 @@ class Model:
         self.tokenizer.enable_padding(pad_id=self.tokenizer.token_to_id("<pad>"), pad_token="<pad>")
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
-        self.session = ort.InferenceSession(str(path / "model.onnx"), options,
-                                            providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(
+            str(path / "model.onnx"), options, providers=["CPUExecutionProvider"]
+        )
         self.batch = batch
 
     def _infer(self, items):
         for start in range(0, len(items), self.batch):
-            encoded = self.tokenizer.encode_batch(items[start:start+self.batch])
+            encoded = self.tokenizer.encode_batch(items[start : start + self.batch])
             data = {
                 "input_ids": np.asarray([t.ids for t in encoded], dtype=np.int64),
                 "attention_mask": np.asarray([t.attention_mask for t in encoded], dtype=np.int64),
@@ -79,8 +81,15 @@ class VectorIndex:
         self.matrix = np.stack([cached[r["raw"]] for r in rows])
         if ann:
             from usearch.index import Index
-            self.graph = Index(ndim=self.matrix.shape[1], metric="cos", dtype="f32",
-                               connectivity=16, expansion_add=128, expansion_search=256)
+
+            self.graph = Index(
+                ndim=self.matrix.shape[1],
+                metric="cos",
+                dtype="f32",
+                connectivity=16,
+                expansion_add=128,
+                expansion_search=256,
+            )
             self.graph.add(np.arange(len(rows), dtype=np.uint64), self.matrix, threads=1)
 
     def search(self, query, limit=100, minimum=-1.0, exhaustive=False):
@@ -91,7 +100,7 @@ class VectorIndex:
             ids = np.arange(len(self.rows))
             scores = self.matrix @ q
         else:
-            ids = self.graph.search(q, min(len(self.rows), max(limit*2, 128))).keys.astype(int)
+            ids = self.graph.search(q, min(len(self.rows), max(limit * 2, 128))).keys.astype(int)
             scores = self.matrix[ids] @ q
         order = np.lexsort((ids, -scores))[:limit]
         return [(self.rows[ids[i]], float(scores[i])) for i in order if scores[i] >= minimum]
@@ -100,5 +109,4 @@ class VectorIndex:
 class Reranker(Model):
     def score(self, query, passages):
         pairs = [(query, passage) for passage in passages]
-        return [float(score) for logits, _ in self._infer(pairs)
-                for score in logits.reshape(-1)]
+        return [float(score) for logits, _ in self._infer(pairs) for score in logits.reshape(-1)]

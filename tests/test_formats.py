@@ -1,9 +1,9 @@
+import tempfile
+import unittest
 from email.message import EmailMessage
 from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
-import tempfile
-import unittest
 from zipfile import ZipFile
 
 from mailsearch import Index
@@ -28,6 +28,7 @@ class FormatTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("openpyxl"), "install [docs]")
     def test_spreadsheet_attachment(self):
         from openpyxl import Workbook
+
         out = BytesIO()
         wb = Workbook()
         wb.active.append(["Продукт", "Цена"])
@@ -36,8 +37,9 @@ class FormatTest(unittest.TestCase):
         wb.save(out)
         msg = EmailMessage()
         msg.set_content("Вложение")
-        msg.add_attachment(out.getvalue(), maintype="application", subtype="octet-stream",
-                           filename="Смета.xlsx")
+        msg.add_attachment(
+            out.getvalue(), maintype="application", subtype="octet-stream", filename="Смета.xlsx"
+        )
         (self.root / "m.eml").write_bytes(msg.as_bytes())
         self.assertFalse(self.index.rebuild(self.root))
         hits = self.index.search("Дыня")
@@ -49,6 +51,7 @@ class FormatTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("pptx"), "install [docs]")
     def test_pptx(self):
         from pptx import Presentation
+
         slides = Presentation()
         slide = slides.slides.add_slide(slides.slide_layouts[0])
         slide.shapes.title.text = "Бюджет"
@@ -59,14 +62,20 @@ class FormatTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("pypdf"), "install [docs]")
     def test_text_pdf(self):
         from pypdf import PdfWriter
-        from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
         writer = PdfWriter()
         page = writer.add_blank_page(400, 400)
-        font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
-                                 NameObject("/Subtype"): NameObject("/Type1"),
-                                 NameObject("/BaseFont"): NameObject("/Helvetica")})
-        page[NameObject("/Resources")] = DictionaryObject({
-            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+        font = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }
+        )
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+        )
         stream = DecodedStreamObject()
         stream.set_data(b"BT /F1 14 Tf 50 250 Td (Invoice) Tj ET")
         page[NameObject("/Contents")] = stream
@@ -74,13 +83,19 @@ class FormatTest(unittest.TestCase):
         self.assertFalse(self.index.rebuild(self.root))
         self.assertIn("стр. 1", self.index.search("invoice")[0].snippet)
 
-    @unittest.skipUnless(find_spec("tesserocr") and find_spec("PIL") and
-                         Path(".models/ocr/rus.traineddata").exists(), "install OCR data")
+    @unittest.skipUnless(
+        find_spec("tesserocr")
+        and find_spec("PIL")
+        and Path(".models/ocr/rus.traineddata").exists(),
+        "install OCR data",
+    )
     def test_ocr(self):
         from PIL import Image, ImageDraw, ImageFont
-        image = Image.new("RGB", (850,170), "white")
-        ImageDraw.Draw(image).text((40,40), "INVOICE 2026", fill="black",
-                                   font=ImageFont.load_default(size=70))
+
+        image = Image.new("RGB", (850, 170), "white")
+        ImageDraw.Draw(image).text(
+            (40, 40), "INVOICE 2026", fill="black", font=ImageFont.load_default(size=70)
+        )
         image.save(self.root / "page.png")
         image.save(self.root / "scan.pdf")
         self.assertFalse(self.index.rebuild(self.root))

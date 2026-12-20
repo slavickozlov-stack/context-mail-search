@@ -1,6 +1,7 @@
 """Optional format handlers, limited to trusted input and bounded files."""
-from io import BytesIO
+
 import os
+from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -40,17 +41,18 @@ def pdf(data, warn):
             text = page.extract_text().strip()
             if not text:
                 import pypdfium2 as pdfium
+
                 with pdfium.PdfDocument(data) as rendered:
-                    sheet = rendered[number-1]
+                    sheet = rendered[number - 1]
                     w, h = sheet.get_size()
-                    if w*h*9 > MAX_PIXELS:
+                    if w * h * 9 > MAX_PIXELS:
                         raise ValueError("Превышен лимит размера страницы")
                     text = ocr(sheet.render(scale=3).to_pil())
             if text:
                 yield f"стр. {number}", text
             else:
                 warn(f"стр. {number}: нет распознанного текста")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate individual parser failures
             warn(f"стр. {number}: {exc}")
 
 
@@ -59,6 +61,7 @@ def sections(data, suffix, warn):
         yield from pdf(data, warn)
     elif suffix in IMAGES:
         from PIL import Image
+
         with Image.open(BytesIO(data)) as image:
             text = ocr(image)
             if not text:
@@ -67,9 +70,11 @@ def sections(data, suffix, warn):
                 yield "OCR", text
     elif suffix == ".xlsx":
         import openpyxl
+
         check_office(data)
-        book = openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=True,
-                                      keep_links=False)
+        book = openpyxl.load_workbook(
+            BytesIO(data), read_only=True, data_only=True, keep_links=False
+        )
         try:
             for sheet in book:
                 if (sheet.max_column or 0) > 2000 or (sheet.max_row or 0) > 100000:
@@ -80,13 +85,17 @@ def sections(data, suffix, warn):
                     values = [str(x) if x is not None else "" for x in row]
                     if any(values):
                         content = " | ".join(values)
-                        yield f"{sheet.title}, строка {i}", ((header + " / ") if header else "") + content
+                        yield (
+                            f"{sheet.title}, строка {i}",
+                            ((header + " / ") if header else "") + content,
+                        )
                         if header is None:
                             header = content
         finally:
             book.close()
     elif suffix == ".pptx":
         from pptx import Presentation
+
         check_office(data)
         for i, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
             texts = []

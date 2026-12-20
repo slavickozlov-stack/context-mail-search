@@ -1,8 +1,9 @@
 import argparse
-from dataclasses import asdict
 import json
-from pathlib import Path
 import sys
+from dataclasses import asdict
+from pathlib import Path
+
 from . import Index
 
 
@@ -25,6 +26,7 @@ def main():
     encoder = reranker = None
     if args.encoder or args.rerank:
         from .neural import Encoder, Reranker
+
         if args.encoder:
             encoder = Encoder(args.models, args.encoder)
         if args.rerank:
@@ -38,8 +40,13 @@ def main():
     finally:
         idx.close()
     if args.json:
-        print(json.dumps({"hits": [asdict(h) for h in hits], "warnings": warnings},
-                         ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {"hits": [asdict(h) for h in hits], "warnings": warnings},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return
     for warning in warnings:
         print("Пропуск:", warning, file=sys.stderr)

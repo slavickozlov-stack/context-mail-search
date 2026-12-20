@@ -1,10 +1,12 @@
 """One isolated corpus per process, one token per access boundary."""
+
+import os
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from hmac import compare_digest
-import os
 from pathlib import Path
-import threading
+from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Response
@@ -30,15 +32,21 @@ def configured_index():
     name = os.getenv("MAILSEARCH_ENCODER")
     if name:
         from .neural import Encoder
+
         encoder = Encoder(root, name)
     if os.getenv("MAILSEARCH_RERANK") == "1":
         from .neural import Reranker
+
         reranker = Reranker(root / "rank-int8")
-    return Index(encoder=encoder, reranker=reranker,
-                 ann=os.getenv("MAILSEARCH_ANN") == "1",
-                 minimum=float(os.environ["MAILSEARCH_MINIMUM"])
-                 if "MAILSEARCH_MINIMUM" in os.environ else None,
-                 shared=True)
+    return Index(
+        encoder=encoder,
+        reranker=reranker,
+        ann=os.getenv("MAILSEARCH_ANN") == "1",
+        minimum=float(os.environ["MAILSEARCH_MINIMUM"])
+        if "MAILSEARCH_MINIMUM" in os.environ
+        else None,
+        shared=True,
+    )
 
 
 def create_app():
@@ -66,10 +74,19 @@ def create_app():
         finally:
             app.state.index.close()
 
-    app = FastAPI(title="Context Mail Search", lifespan=lifespan, docs_url=None,
-                  redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="Context Mail Search",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
 
-    def verify(credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
+    def verify(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+        ],
+    ):
         if not credentials or not compare_digest(credentials.credentials.encode(), token.encode()):
             raise HTTPException(401, "Требуется ключ", headers={"WWW-Authenticate": "Bearer"})
 
@@ -89,12 +106,18 @@ def create_app():
             if request.snapshot and request.snapshot != app.state.snapshot:
                 raise HTTPException(409, "Индекс изменился. Начните с первой страницы.")
             try:
-                hits = app.state.index.search(request.query, exact=request.direct,
-                                              exhaustive=request.exhaustive)
+                hits = app.state.index.search(
+                    request.query, exact=request.direct, exhaustive=request.exhaustive
+                )
             except ValueError:
                 raise HTTPException(422, "Проверьте запрос и настройки поиска") from None
             end = request.offset + request.limit
-            return {"snapshot": app.state.snapshot, "warnings": app.state.warnings,
-                    "total": len(hits), "next_offset": end if end < len(hits) else None,
-                    "hits": [asdict(h) for h in hits[request.offset:end]]}
+            return {
+                "snapshot": app.state.snapshot,
+                "warnings": app.state.warnings,
+                "total": len(hits),
+                "next_offset": end if end < len(hits) else None,
+                "hits": [asdict(h) for h in hits[request.offset : end]],
+            }
+
     return app
