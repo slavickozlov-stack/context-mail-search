@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import Index
+from . import Index, snapshot
 from .demo import build
 from .imap_sync import sync
 
@@ -12,6 +12,7 @@ class Workspace:
     def __init__(self, home=None, models=None):
         self.home = Path(home or Path.home() / ".context-mail-search")
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.snapshot = self.home.resolve() / "index.sqlite"
         self.models = Path(models or ".models")
         self.sources = {}
         self.index = None
@@ -25,7 +26,7 @@ class Workspace:
         if self.demo:
             self.demo.cleanup()
 
-    def update(self, sources):
+    def prepare(self):
         if self.index is None:
             encoder = None
             if (self.models / "bge/model.onnx").is_file():
@@ -33,7 +34,34 @@ class Workspace:
 
                 encoder = Encoder(self.models, "bge")
             self.index = Index(encoder=encoder, shared=True)
+
+    def resume(self):
+        self.prepare()
+        try:
+            sources, warnings = snapshot.restore(self.snapshot, self.index, self.models)
+        except Exception:
+            self.index.close()
+            self.index = None
+            raise
+        if warnings is None:
+            return self.update(sources)
+        return self.ready(sources, warnings)
+
+    def update(self, sources):
+        self.prepare()
+        persist = bool(sources) and "Пример" not in sources
+        stamp = snapshot.fingerprint(sources, self.models) if persist else None
+        if not persist:
+            self.snapshot.unlink(missing_ok=True)
         warnings = self.index.rebuild_sources(sources)
+        if persist:
+            try:
+                snapshot.save(self.snapshot, self.index, sources, warnings, stamp)
+            except (OSError, snapshot.sqlite3.Error):
+                warnings.append("Не удалось сохранить индекс на диск")
+        return self.ready(sources, warnings)
+
+    def ready(self, sources, warnings):
         self.sources = sources
         self.warnings = warnings
         self.count = self.index.db.execute("SELECT COUNT(DISTINCT source) FROM chunks").fetchone()[

@@ -64,7 +64,7 @@ class Encoder(Model):
 
 
 class VectorIndex:
-    def __init__(self, encoder, rows, *, ann=False, previous=None):
+    def __init__(self, encoder, rows, *, ann=False, previous=None, restored=None):
         self.encoder = encoder
         self.rows = rows
         self.graph = None
@@ -72,7 +72,11 @@ class VectorIndex:
             return
         # Only reuse text encoded by the very same model instance in this process.
         # The new matrix owns its memory so a deleted row cannot retain the old matrix.
-        cached = {}
+        cached = (
+            {r["raw"]: v for r, v in zip(rows, restored, strict=True)}
+            if restored is not None
+            else {}
+        )
         if previous is not None and previous.encoder is encoder and previous.rows:
             cached = {r["raw"]: previous.matrix[i] for i, r in enumerate(previous.rows)}
         pending = list(dict.fromkeys(r["raw"] for r in rows if r["raw"] not in cached))

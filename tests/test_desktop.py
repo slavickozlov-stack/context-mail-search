@@ -74,3 +74,42 @@ class DesktopTest(TestCase):
             self.assertNotEqual(form.secret.displayText(), form.secret.text())
         finally:
             window.close()
+
+    def test_persistent_snapshot_and_removal(self):
+        docs = self.root / "docs"
+        docs.mkdir()
+        (docs / "order.txt").write_text("Орион", encoding="utf-8")
+        self.ws.folder(docs)
+        self.assertEqual(self.ws.snapshot.stat().st_mode & 0o077, 0)
+        new = Workspace(self.ws.home, self.ws.models)
+        self.addCleanup(new.close)
+        with patch("mailsearch.Index.rebuild_sources", side_effect=AssertionError):
+            new.resume()
+        self.assertEqual(len(new.search("Орион", True)), 1)
+        (docs / "order.txt").unlink()
+        new.resume()
+        self.assertFalse(new.search("Орион", True))
+        new.update({})
+        self.assertFalse(new.snapshot.exists())
+
+    @skipUnless(find_spec("numpy"), "install [neural]")
+    def test_vector_snapshot_and_thread(self):
+        from mailsearch import Index
+        from mailsearch.snapshot import fingerprint, restore, save
+        from tests.test_neural import Stub
+
+        docs = self.root / "docs"
+        docs.mkdir()
+        (docs / "one.eml").write_text("Message-ID: <A>\n\nflight", encoding="utf-8")
+        (docs / "two.eml").write_text("In-Reply-To: <A>\n\nanswer", encoding="utf-8")
+        sources = {"": docs}
+        index = Index(encoder=Stub())
+        self.addCleanup(index.close)
+        index.rebuild_sources(sources)
+        save(self.ws.snapshot, index, sources, [], fingerprint(sources, self.ws.models))
+        other = Index(encoder=Stub())
+        self.addCleanup(other.close)
+        with patch.object(other.encoder, "encode", side_effect=AssertionError):
+            restore(self.ws.snapshot, other, self.ws.models)
+        self.assertEqual(index.links, other.links)
+        self.assertEqual(index.search("flight"), other.search("flight"))

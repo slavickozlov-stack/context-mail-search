@@ -235,6 +235,9 @@ class Window(QWidget):
         main.addWidget(self.scroll, 1)
         self.sync_controls()
         self.render()
+        if self.ws.snapshot.exists():
+            self.reset.setVisible(True)
+            self.start(self.ws.resume, "Проверяем сохранённый индекс…")
 
     def sync_controls(self):
         items = self.ws.sources
@@ -249,7 +252,7 @@ class Window(QWidget):
             else "BM25 · локальный словарь"
         )
         self.refresh.setVisible(bool(items))
-        self.reset.setVisible(bool(items))
+        self.reset.setVisible(bool(items) or self.ws.snapshot.exists())
         self.demo.setVisible(not items or "Пример" in items)
         self.problems.setVisible(bool(self.ws.warnings))
         self.problems.setText(f"Пропуски · {len(self.ws.warnings)}")
