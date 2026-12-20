@@ -72,6 +72,23 @@ class DesktopTest(TestCase):
             form.secret.setText("test-only")
             self.assertTrue(form.submit.isEnabled())
             self.assertNotEqual(form.secret.displayText(), form.secret.text())
+            with (
+                patch.object(MailDialog, "exec", return_value=1),
+                patch.object(self.ws, "mail", return_value="test"),
+            ):
+                window.mail()
+                wait()
+            self.assertTrue(window.query.isEnabled())
+
+            def long_job():
+                while True:
+                    self.ws.progress("test")
+
+            window.start(long_job)
+            window.cancel.click()
+            wait()
+            self.assertIn("отменена", window.status.text())
+            self.assertTrue(window.go.isEnabled())
         finally:
             window.close()
 
@@ -113,3 +130,22 @@ class DesktopTest(TestCase):
             restore(self.ws.snapshot, other, self.ws.models)
         self.assertEqual(index.links, other.links)
         self.assertEqual(index.search("flight"), other.search("flight"))
+
+    def test_cancel_update_keeps_previous_results(self):
+        from concurrent.futures import CancelledError
+
+        docs = self.root / "docs"
+        docs.mkdir()
+        (docs / "order.txt").write_text("Орион", encoding="utf-8")
+        self.ws.folder(docs)
+        (docs / "new.txt").write_text("Вега", encoding="utf-8")
+
+        def cancel(message):
+            if "Завершаем" in message:
+                raise CancelledError
+
+        self.ws.progress = cancel
+        with self.assertRaises(CancelledError):
+            self.ws.folder(docs)
+        self.assertFalse(self.ws.search("Вега", True))
+        self.assertEqual(len(self.ws.search("Орион", True)), 1)

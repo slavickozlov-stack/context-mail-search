@@ -74,7 +74,7 @@ class Index:
     def rebuild(self, root):
         return self.rebuild_sources({"": root})
 
-    def rebuild_sources(self, sources):
+    def rebuild_sources(self, sources, *, progress=None):
         roots = {name: Path(root) for name, root in sources.items()}
         if any(not root.is_dir() for root in roots.values()):
             raise ValueError("Укажите доступную папку с документами")
@@ -83,7 +83,10 @@ class Index:
         with self.db:
             self.db.execute("DELETE FROM chunks")
             for name, root in roots.items():
-                for path in sorted(root.rglob("*")):
+                paths = sorted(root.rglob("*"))
+                for position, path in enumerate(paths, 1):
+                    if progress:
+                        progress(f"{name} · Чтение {position} из {len(paths)}")
                     if path.is_symlink() or not path.is_file() or path.name.startswith("."):
                         continue
                     relative = path.relative_to(root)
@@ -117,7 +120,11 @@ class Index:
                 from .neural import VectorIndex
 
                 rows = list(self.db.execute("SELECT * FROM chunks WHERE quoted=0 ORDER BY rowid"))
-                vectors = VectorIndex(self.encoder, rows, ann=self.ann, previous=self.vectors)
+                vectors = VectorIndex(
+                    self.encoder, rows, ann=self.ann, previous=self.vectors, progress=progress
+                )
+            if progress:
+                progress("Завершаем индексацию…")
         links = {}
         for source, target in replies.items():
             previous = message_ids.get(target)

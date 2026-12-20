@@ -19,6 +19,7 @@ class Workspace:
         self.demo = None
         self.warnings = []
         self.count = 0
+        self.progress = None
 
     def close(self):
         if self.index:
@@ -53,7 +54,7 @@ class Workspace:
         stamp = snapshot.fingerprint(sources, self.models) if persist else None
         if not persist:
             self.snapshot.unlink(missing_ok=True)
-        warnings = self.index.rebuild_sources(sources)
+        warnings = self.index.rebuild_sources(sources, progress=self.progress if sources else None)
         if persist:
             try:
                 snapshot.save(self.snapshot, self.index, sources, warnings, stamp)
@@ -88,7 +89,7 @@ class Workspace:
 
     def mail(self, host, user, password, limit, port=993):
         path, added, skipped = sync(
-            self.home / "mail", host, user, password, port=port, limit=limit
+            self.home / "mail", host, user, password, port=port, limit=limit, progress=self.progress
         )
         return self.replace("Почта", path) + f"  ·  Новых писем {added}  ·  Пропущено {skipped}"
 

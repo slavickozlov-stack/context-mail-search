@@ -4,10 +4,12 @@ import imaplib
 import re
 import subprocess
 import sys
+from concurrent.futures import CancelledError
 from html import escape
 from pathlib import Path
+from time import monotonic
 
-from PySide6.QtCore import Qt, QThread, QUrl
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -130,6 +132,16 @@ class MailDialog(QDialog):
 
 
 class Task(QThread):
+    changed = Signal(str)
+    last_report = 0.0
+
+    def report(self, message):
+        if self.isInterruptionRequested():
+            raise CancelledError
+        if monotonic() - self.last_report > 0.15:
+            self.changed.emit(message)
+            self.last_report = monotonic()
+
     def __init__(self, fn):
         super().__init__()
         self.fn = fn
@@ -139,6 +151,8 @@ class Task(QThread):
     def run(self):
         try:
             self.result = self.fn()
+        except CancelledError:
+            self.error = "Операция отменена. Скачанные письма остались на диске."
         except imaplib.IMAP4.error:
             self.error = "Проверьте IMAP, адрес и пароль приложения."
         except OSError:
@@ -193,7 +207,9 @@ class Window(QWidget):
             "Обновить индекс", lambda: self.start(lambda: self.ws.update(self.ws.sources))
         )
         sidebar.addWidget(self.refresh)
-        self.reset = button("Отключить источники", lambda: self.start(lambda: self.ws.update({})))
+        self.reset = button(
+            "Отключить источники", lambda: self.start(lambda: self.ws.update({}), cancellable=False)
+        )
         sidebar.addWidget(self.reset)
         self.problems = button("Пропуски", self.warnings)
         sidebar.addWidget(self.problems)
@@ -233,7 +249,12 @@ class Window(QWidget):
         controls.addWidget(self.direct)
         main.addLayout(controls)
         self.status = label("", "muted", True)
-        main.addWidget(self.status)
+        info = QHBoxLayout()
+        info.addWidget(self.status, 1)
+        self.cancel = button("Отменить", self.cancel_job)
+        self.cancel.hide()
+        info.addWidget(self.cancel)
+        main.addLayout(info)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         main.addWidget(self.scroll, 1)
@@ -286,19 +307,40 @@ class Window(QWidget):
         self.query.setText("Орион")
         self.start(self.ws.example)
 
-    def start(self, fn, message="Индексируем документы…"):
+    def cancel_job(self):
+        if self.job:
+            self.job.requestInterruption()
+            self.cancel.setEnabled(False)
+            self.status.setText("Завершаем текущую операцию…")
+
+    def start(self, fn, message="Индексируем документы…", *, cancellable=True):
         if self.job:
             return
         self.status.setText(message)
-        self.setEnabled(False)
+        self.blocked = [
+            self.query,
+            self.direct,
+            *(b for b in self.findChildren(QPushButton) if b.window() == self and b.isEnabled()),
+        ]
+        for item in self.blocked:
+            item.setEnabled(False)
         self.job = Task(fn)
+        if cancellable:
+            self.cancel.setEnabled(True)
+            self.cancel.show()
+            self.job.changed.connect(self.status.setText)
+            self.ws.progress = self.job.report
         self.job.finished.connect(self.done)
         self.job.start()
 
     def done(self):
         job, self.job = self.job, None
         job.deleteLater()
-        self.setEnabled(True)
+        self.ws.progress = None
+        self.cancel.hide()
+        for item in self.blocked:
+            item.setEnabled(True)
+        self.blocked = []
         self.sync_controls()
         if job.error:
             self.status.setText(job.error)
@@ -325,7 +367,7 @@ class Window(QWidget):
             )
             return
         exact = self.direct.isChecked()
-        self.start(lambda: self.ws.search(text, exact), "Ищем совпадения…")
+        self.start(lambda: self.ws.search(text, exact), "Ищем совпадения…", cancellable=False)
 
     def render(self):
         content = QWidget()

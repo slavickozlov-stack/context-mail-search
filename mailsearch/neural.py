@@ -64,7 +64,7 @@ class Encoder(Model):
 
 
 class VectorIndex:
-    def __init__(self, encoder, rows, *, ann=False, previous=None, restored=None):
+    def __init__(self, encoder, rows, *, ann=False, previous=None, restored=None, progress=None):
         self.encoder = encoder
         self.rows = rows
         self.graph = None
@@ -80,8 +80,12 @@ class VectorIndex:
         if previous is not None and previous.encoder is encoder and previous.rows:
             cached = {r["raw"]: previous.matrix[i] for i, r in enumerate(previous.rows)}
         pending = list(dict.fromkeys(r["raw"] for r in rows if r["raw"] not in cached))
-        if pending:
-            cached.update(zip(pending, encoder.encode(pending), strict=True))
+        step = 32 if progress else max(len(pending), 1)
+        for start in range(0, len(pending), step):
+            if progress:
+                progress(f"Обработано фрагментов · {start} из {len(pending)}")
+            batch = pending[start : start + step]
+            cached.update(zip(batch, encoder.encode(batch), strict=True))
         self.matrix = np.stack([cached[r["raw"]] for r in rows])
         if ann:
             from usearch.index import Index

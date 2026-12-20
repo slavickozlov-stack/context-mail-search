@@ -12,7 +12,7 @@ from pathlib import Path
 from .readers import MAX_BYTES
 
 
-def export(client, destination, *, limit=500):
+def export(client, destination, *, limit=500, progress=None):
     """Use a separate local folder per account, mailbox and UIDVALIDITY."""
     if limit <= 0:
         raise ValueError("Лимит должен быть положительным")
@@ -37,6 +37,8 @@ def export(client, destination, *, limit=500):
             continue
         if downloaded >= limit:
             break
+        if progress:
+            progress(f"Получено писем · {downloaded} из {limit} максимум")
         status, sizes = client.uid("FETCH", uid, "(RFC822.SIZE)")
         size = re.search(rb"RFC822\.SIZE (\d+)", sizes[0] or b"") if status == "OK" else None
         if not size or int(size[1]) > MAX_BYTES:
@@ -56,7 +58,7 @@ def export(client, destination, *, limit=500):
     return root, downloaded, skipped
 
 
-def sync(destination, host, user, password, port=993, limit=500):
+def sync(destination, host, user, password, port=993, limit=500, progress=None):
     target = destination.expanduser().resolve()
     account = f"{host}:{port}/{user}"
     import hashlib
@@ -66,7 +68,7 @@ def sync(destination, host, user, password, port=993, limit=500):
         host, port, ssl_context=ssl.create_default_context(), timeout=40
     ) as client:
         client.login(user, password)
-        return export(client, folder, limit=limit)
+        return export(client, folder, limit=limit, progress=progress)
 
 
 def main():
