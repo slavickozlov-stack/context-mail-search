@@ -51,3 +51,68 @@ class ApiTest(TestCase):
             self.assertEqual(api.post("/v1/reindex").status_code, 200)
             self.assertEqual(api.post(path, json=cursor).status_code, 409)
             self.assertEqual(api.post(path, json=body).json()["total"], 2)
+
+    def configure(self):
+        import json
+
+        for group in ("first", "second"):
+            folder = self.root / group
+            folder.mkdir()
+            (folder / "shared.txt").write_text("invoice " + group, encoding="utf-8")
+        rules = []
+        for key, folder, role in [
+            ("A_READ", "first", "reader"),
+            ("A_EDIT", "first", "editor"),
+            ("B_READ", "second", "reader"),
+        ]:
+            rules.append({"token_env": key, "folder": folder, "role": role})
+            os.environ[key] = secrets.token_urlsafe(36)
+        path = self.root / "access.json"
+        path.write_text(json.dumps(rules), encoding="utf-8")
+        os.environ["MAILSEARCH_ACCESS_FILE"] = str(path)
+        return path, rules
+
+    def test_isolated_accounts_and_roles(self):
+        from fastapi.testclient import TestClient
+
+        from mailsearch.api import create_app
+
+        self.configure()
+        with TestClient(create_app()) as api:
+            path = "/v1/search"
+
+            def request(key, query="invoice", **extra):
+                api.headers["Authorization"] = "Bearer " + os.environ[key]
+                return api.post(path, json={"query": query, **extra})
+
+            self.assertEqual(request("MAILSEARCH_TOKEN").status_code, 401)
+            a = request("A_READ").json()
+            self.assertEqual(a["total"], 1)
+            self.assertIn("first", a["hits"][0]["snippet"])
+            self.assertEqual(api.post("/v1/reindex").status_code, 403)
+            self.assertEqual(request("A_READ", "second").json()["hits"], [])
+            b = request("B_READ").json()
+            self.assertIn("second", b["hits"][0]["snippet"])
+            self.assertEqual(request("B_READ", snapshot=a["snapshot"]).status_code, 409)
+            self.assertEqual(request("A_EDIT").json()["snapshot"], a["snapshot"])
+            self.assertEqual(api.post("/v1/reindex").status_code, 200)
+            self.assertEqual(request("B_READ", snapshot=b["snapshot"]).status_code, 200)
+            self.assertEqual(request("A_READ", snapshot=a["snapshot"]).status_code, 409)
+
+    def test_reject_unsafe_rules(self):
+        import json
+
+        from mailsearch.api import create_app
+
+        path, rules = self.configure()
+        (self.root / "link").symlink_to(self.root / "first", target_is_directory=True)
+        for folder in ("", "..", "link", "../first", str(self.root)):
+            rules[0]["folder"] = folder
+            path.write_text(json.dumps(rules))
+            with self.assertRaises(RuntimeError):
+                create_app()
+        rules[0]["folder"] = "first"
+        path.write_text(json.dumps(rules))
+        os.environ["A_EDIT"] = os.environ["A_READ"]
+        with self.assertRaises(RuntimeError):
+            create_app()

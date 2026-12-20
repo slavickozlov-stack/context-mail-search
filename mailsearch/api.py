@@ -1,9 +1,10 @@
-"""One isolated corpus per process, one token per access boundary."""
+"""A separate search index for each authorized corpus."""
 
+import json
 import os
 import threading
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from hmac import compare_digest
 from pathlib import Path
 from typing import Annotated
@@ -49,30 +50,93 @@ def configured_index():
     )
 
 
-def create_app():
-    # Keep index construction and all access serialized. A rebuild never exposes a half index.
-    lock = threading.Lock()
-    token = os.environ.get("MAILSEARCH_TOKEN", "")
-    if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
-        raise RuntimeError("Укажите MAILSEARCH_TOKEN из 32 или более символов ASCII без пробелов")
-    folder = Path(os.environ["MAILSEARCH_ROOT"]).resolve(strict=True)
-    if not folder.is_dir():
-        raise RuntimeError("MAILSEARCH_ROOT должен указывать на папку")
+@dataclass(frozen=True)
+class Permission:
+    folder: Path
+    editor: bool
 
-    def refresh():
-        warnings = app.state.index.rebuild(folder)
-        app.state.snapshot = uuid4().hex
-        app.state.warnings = len(warnings)
-        return {"snapshot": app.state.snapshot, "warnings": len(warnings)}
+
+def permissions():
+    root = Path(os.environ["MAILSEARCH_ROOT"]).resolve(strict=True)
+    if not root.is_dir():
+        raise RuntimeError("MAILSEARCH_ROOT должен указывать на папку")
+    config = os.getenv("MAILSEARCH_ACCESS_FILE")
+    grants = {}
+    if config:
+        rules = json.loads(Path(config).read_text(encoding="utf-8"))
+        if not isinstance(rules, list) or not rules:
+            raise RuntimeError("Задайте список разрешений")
+    else:
+        rules = [{"folder": "", "role": "editor", "token_env": "MAILSEARCH_TOKEN"}]
+    for rule in rules:
+        token = os.getenv(rule["token_env"], "")
+        if len(token) < 32 or not token.isascii() or not token.isprintable() or " " in token:
+            raise RuntimeError("Требуется ключ из 32 или более символов ASCII без пробелов")
+        key = token.encode()
+        if key in grants or rule["role"] not in {"reader", "editor"}:
+            raise RuntimeError("Повторный ключ или неверная роль")
+        name = rule["folder"]
+        folder = root / name
+        if config and (
+            not name
+            or name.startswith(".")
+            or Path(name).name != name
+            or folder.is_symlink()
+            or not folder.is_dir()
+            or folder.resolve().parent != root
+        ):
+            raise RuntimeError("Разрешены только отдельные подкаталоги корневой папки")
+        grants[key] = Permission(folder, rule["role"] == "editor")
+    return grants
+
+
+@dataclass
+class Corpus:
+    index: Index
+    folder: Path
+    snapshot: str = ""
+    warnings: int = 0
+
+    def refresh(self):
+        if self.folder.is_symlink() or self.folder.resolve() != self.folder:
+            raise RuntimeError("Папка источника изменилась")
+        warnings = self.index.rebuild(self.folder)
+        self.snapshot = uuid4().hex
+        self.warnings = len(warnings)
+        return {"snapshot": self.snapshot, "warnings": self.warnings}
+
+
+def create_app():
+    # Keep one copy of model weights. All access to the shared encoder is serialized.
+    lock = threading.Lock()
+    grants = permissions()
+    collections = {}
 
     @asynccontextmanager
     async def lifespan(app):
-        app.state.index = configured_index()
+        base = None
         try:
-            refresh()
+            for grant in grants.values():
+                if grant.folder in collections:
+                    continue
+                if base is None:
+                    index = base = configured_index()
+                else:
+                    index = Index(
+                        encoder=base.encoder,
+                        reranker=base.reranker,
+                        ann=base.ann,
+                        minimum=base.minimum,
+                        shared=True,
+                    )
+                corpus = Corpus(index, grant.folder)
+                collections[grant.folder] = corpus
+                corpus.refresh()
             yield
         finally:
-            app.state.index.close()
+            for corpus in collections.values():
+                corpus.index.close()
+            collections.clear()
 
     app = FastAPI(
         title="Context Mail Search",
@@ -87,34 +151,43 @@ def create_app():
             HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
         ],
     ):
-        if not credentials or not compare_digest(credentials.credentials.encode(), token.encode()):
-            raise HTTPException(401, "Требуется ключ", headers={"WWW-Authenticate": "Bearer"})
+        if credentials:
+            supplied = credentials.credentials.encode()
+            for token, grant in grants.items():
+                if compare_digest(supplied, token):
+                    return grant
+        raise HTTPException(401, "Требуется ключ", headers={"WWW-Authenticate": "Bearer"})
+
+    Access = Annotated[Permission, Depends(verify)]
 
     @app.get("/health")
     def health():
         return {"status": "ok"}
 
-    @app.post("/v1/reindex", dependencies=[Depends(verify)])
-    def reindex():
+    @app.post("/v1/reindex")
+    def reindex(grant: Access):
+        if not grant.editor:
+            raise HTTPException(403, "Нужна роль editor")
         with lock:
-            return refresh()
+            return collections[grant.folder].refresh()
 
-    @app.post("/v1/search", dependencies=[Depends(verify)])
-    def search(request: Search, response: Response):
+    @app.post("/v1/search")
+    def search(request: Search, response: Response, grant: Access):
         response.headers["Cache-Control"] = "no-store"
         with lock:
-            if request.snapshot and request.snapshot != app.state.snapshot:
+            corpus = collections[grant.folder]
+            if request.snapshot and request.snapshot != corpus.snapshot:
                 raise HTTPException(409, "Индекс изменился. Начните с первой страницы.")
             try:
-                hits = app.state.index.search(
+                hits = corpus.index.search(
                     request.query, exact=request.direct, exhaustive=request.exhaustive
                 )
             except ValueError:
                 raise HTTPException(422, "Проверьте запрос и настройки поиска") from None
             end = request.offset + request.limit
             return {
-                "snapshot": app.state.snapshot,
-                "warnings": app.state.warnings,
+                "snapshot": corpus.snapshot,
+                "warnings": corpus.warnings,
                 "total": len(hits),
                 "next_offset": end if end < len(hits) else None,
                 "hits": [asdict(h) for h in hits[request.offset : end]],
