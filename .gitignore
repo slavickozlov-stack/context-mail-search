@@ -8,3 +8,12 @@
 !/examples/
 !/examples/build_demo.py
 !/examples/judgments.json
+!/pyproject.toml
+!/Dockerfile
+!/.dockerignore
+!/compose.yaml
+!/docs/
+!/docs/*.md
+!/examples/benchmark.py
+!/examples/benchmark.json
+!/examples/download_models.py

@@ -1,4 +1,5 @@
 """Conservative Russian word families. No opaque substring matches."""
+from functools import lru_cache
 import re
 from unicodedata import normalize
 
@@ -31,11 +32,30 @@ STOP = set("будет будут было были после перед чер
            "этого который можно приложение вложении этого согласовать".split())
 
 
+@lru_cache(maxsize=1)
+def _analyzer():
+    try:
+        from pymorphy3 import MorphAnalyzer
+    except ImportError:
+        return None
+    return MorphAnalyzer()
+
+
+@lru_cache(maxsize=32768)
+def _lemma(word):
+    # Keep identifiers, mixed alphabets and numbers intact.
+    if word in FORMS:
+        return FORMS[word]
+    if re.fullmatch("[а-я]{3,48}", word) and (analyzer := _analyzer()):
+        return analyzer.parse(word)[0].normal_form.replace("ё", "е")
+    return word
+
+
 def tokens(text):
     text = normalize("NFKC", text).casefold().replace("ё", "е")
     for match in TOKEN.finditer(text):
         word = re.sub("[‐‑–]", "-", match.group())
-        yield FORMS.get(word, word)
+        yield _lemma(word)
 
 
 def phrase(words):
