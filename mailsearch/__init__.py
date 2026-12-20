@@ -45,6 +45,7 @@ class Index:
         self.candidates = candidates
         self.minimum = minimum if minimum is not None else (
             0.80 if getattr(encoder, "name", "") == "e5" else 0.45)
+        self.links = {}
         self.vectors = None
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
@@ -60,6 +61,7 @@ class Index:
         if not root.is_dir():
             raise ValueError("Укажите папку с документами")
         warnings = []
+        message_ids, replies = {}, {}
         with self.db:
             self.db.execute("DELETE FROM chunks")
             for path in sorted(root.rglob("*")):
@@ -76,6 +78,10 @@ class Index:
                         if doc.attachment:
                             parent = base
                             source += " → " + clean(doc.attachment)
+                        if doc.message_id:
+                            message_ids.setdefault(doc.message_id, base)
+                        if doc.reply_to:
+                            replies[base] = doc.reply_to
                         title = clean(doc.title)
                         for passage in passages(doc.body or title):
                             self.db.execute(
@@ -88,6 +94,13 @@ class Index:
                 from .neural import VectorIndex
                 rows = list(self.db.execute("SELECT * FROM chunks ORDER BY rowid"))
                 vectors = VectorIndex(self.encoder, rows, ann=self.ann)
+        links = {}
+        for source, target in replies.items():
+            previous = message_ids.get(target)
+            if previous and previous != source:
+                links.setdefault(source, set()).add(previous)
+                links.setdefault(previous, set()).add(source)
+        self.links = links
         if self.encoder is not None:
             self.vectors = vectors
         return [clean(w) for w in warnings]
@@ -161,4 +174,13 @@ class Index:
         if self.reranker is not None:
             hits = rerank(query, hits, self.reranker, self.depth)
         present = {h.source for h in hits}
+        for name in sorted(present | set(parents)):
+            for neighbor in sorted(self.links.get(name, ())):
+                if neighbor in present or neighbor in parents:
+                    continue
+                row = self.db.execute("SELECT raw FROM chunks WHERE source=? LIMIT 1",
+                                      (neighbor,)).fetchone()
+                if row:
+                    parents[neighbor] = Hit(neighbor, "related", row["raw"],
+                                            "Цепочка переписки · " + name)
         return hits + [p for name, p in parents.items() if name not in present]
