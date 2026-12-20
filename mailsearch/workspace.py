@@ -86,8 +86,10 @@ class Workspace:
             raise ValueError("Выберите отдельную папку с документами")
         return self.replace("Папка", root)
 
-    def mail(self, host, user, password, limit):
-        path, added, skipped = sync(self.home / "mail", host, user, password, limit=limit)
+    def mail(self, host, user, password, limit, port=993):
+        path, added, skipped = sync(
+            self.home / "mail", host, user, password, port=port, limit=limit
+        )
         return self.replace("Почта", path) + f"  ·  Новых писем {added}  ·  Пропущено {skipped}"
 
     def search(self, query, direct):

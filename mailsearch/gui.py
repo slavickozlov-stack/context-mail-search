@@ -100,16 +100,20 @@ class MailDialog(QDialog):
         self.address.setPlaceholderText("name@example.org")
         self.host.setPlaceholderText("imap.example.org")
         self.secret.setEchoMode(QLineEdit.Password)
+        self.port = QSpinBox()
+        self.port.setRange(1, 65535)
+        self.port.setValue(993)
         self.limit = QSpinBox()
         self.limit.setRange(1, 10000)
         self.limit.setValue(500)
         form.addRow("Адрес почты", self.address)
         form.addRow("Сервер IMAP", self.host)
         form.addRow("Пароль приложения", self.secret)
+        form.addRow("Порт IMAPS", self.port)
         form.addRow("Лимит писем", self.limit)
         form.addRow(
             label(
-                "Проверьте адрес сервера перед отправкой пароля. IMAP через TLS, порт 993. Копии писем сохранятся на этом компьютере. Пароль на диск не записывается.",
+                "Проверьте адрес сервера перед отправкой пароля. IMAP через TLS. Копии писем сохранятся на этом компьютере. Пароль на диск не записывается.",
                 "muted",
                 True,
             )
@@ -273,9 +277,9 @@ class Window(QWidget):
         form = MailDialog(self)
         if form.exec():
             host, user = form.host.text().strip(), form.address.text().strip()
-            password, limit = form.secret.text(), form.limit.value()
+            password, limit, port = form.secret.text(), form.limit.value(), form.port.value()
             form.secret.clear()
-            self.start(lambda: self.ws.mail(host, user, password, limit), "Получаем письма…")
+            self.start(lambda: self.ws.mail(host, user, password, limit, port), "Получаем письма…")
         form.deleteLater()
 
     def example(self):
