@@ -136,8 +136,7 @@ class Index:
             (expression,),
         )
 
-    @staticmethod
-    def _neighbors(rows, query):
+    def _neighbors(self, rows, query):
         # Count independent sources, not overlapping windows or exact copies.
         seen, per_file = set(), {}
         for row in rows:
@@ -157,7 +156,23 @@ class Index:
                 }
                 per_file.setdefault(row["parent"] or row["source"], set()).update(terms)
         counts = Counter(w for terms in per_file.values() for w in terms)
-        return sorted((w for w in counts if counts[w] >= 2), key=lambda w: (-counts[w], w))[:6]
+        candidates = sorted((w for w in counts if counts[w] >= 2), key=lambda w: (-counts[w], w))
+        if not candidates:
+            return []
+        # Ignore repeated boilerplate before forming up to fifteen NEAR queries.
+        size = self.db.execute("SELECT count(*) FROM chunks").fetchone()[0]
+        if size < 50:
+            return candidates[:6]
+        chosen = []
+        for term in candidates[:24]:
+            frequency = self.db.execute(
+                "SELECT count(*) FROM chunks WHERE chunks MATCH ?", ("body : " + phrase([term]),)
+            ).fetchone()[0]
+            if frequency * 3 <= size:
+                chosen.append(term)
+                if len(chosen) == 6:
+                    break
+        return chosen
 
     def search(self, query, *, exact=False, mode="hybrid", exhaustive=False):
         words = list(tokens(query))

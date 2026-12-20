@@ -121,3 +121,15 @@ class SearchTest(unittest.TestCase):
         self.index.db.set_authorizer(None)
         self.assertEqual(len(self.index.search("Орион")), 1)
         self.assertFalse(self.index.search("Вега"))
+
+    def test_common_template_is_not_context(self):
+        for i in range(100):
+            title = "Орион криостат гелий" if i < 2 else "Отгрузка"
+            (self.root / f"{i}.txt").write_text(
+                f"{title} Подтверждена заявка номер {i}", encoding="utf-8"
+            )
+        (self.root / "match.txt").write_text("Криостат гелий", encoding="utf-8")
+        self.index.rebuild(self.root)
+        results = self.index.search("Орион")
+        self.assertEqual(len(results), 3)
+        self.assertEqual(results[-1].source, "match.txt")
