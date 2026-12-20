@@ -1,32 +1,12 @@
-"""Generate a small, entirely fictional offline mailbox."""
+"""Generate a demo when invoked as a script or imported by the tests."""
 
-from email.message import EmailMessage
+import sys
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-def build(root: Path):
-    root.mkdir(exist_ok=True, parents=True)
-    for filename, subject, body in [
-        ("travel.eml", "Командировка", "Согласовать командировку в филиал."),
-        ("order.eml", "Приказ", "Направить инженера в служебную поездку."),
-        ("leave.eml", "Отпуск", "Билеты и гостиница для семейного отдыха."),
-        ("report.eml", "Отчёт", "Направляю документы во вложении."),
-        ("launch.eml", "Орион", "По проекту Орион согласованы криостат и гелий."),
-    ]:
-        msg = EmailMessage()
-        msg["Subject"] = subject
-        msg.set_content(body)
-        if filename == "report.eml":
-            msg.add_attachment("Суточные за три дня согласованы.", filename="расходы.txt")
-        (root / filename).write_bytes(msg.as_bytes())
-    for name, body in {
-        "budget.txt": "Командировочные расходы на проживание.",
-        "design.md": "Орион. Криостат и гелий поставят в среду.",
-        "supply.txt": "Криостат и гелий доставлены на склад.",
-        "balloons.txt": "Гелий для воздушных шаров.",
-    }.items():
-        (root / name).write_text(body, encoding="utf-8")
-
+from mailsearch.demo import build
 
 if __name__ == "__main__":
     folder = Path("demo-mail")

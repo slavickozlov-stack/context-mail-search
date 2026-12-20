@@ -72,43 +72,47 @@ class Index:
         self.db.close()
 
     def rebuild(self, root):
-        root = Path(root)
-        if not root.is_dir():
-            raise ValueError("Укажите папку с документами")
+        return self.rebuild_sources({"": root})
+
+    def rebuild_sources(self, sources):
+        roots = {name: Path(root) for name, root in sources.items()}
+        if any(not root.is_dir() for root in roots.values()):
+            raise ValueError("Укажите доступную папку с документами")
         warnings = []
         message_ids, replies = {}, {}
         with self.db:
             self.db.execute("DELETE FROM chunks")
-            for path in sorted(root.rglob("*")):
-                if path.is_symlink() or not path.is_file() or path.name.startswith("."):
-                    continue
-                relative = path.relative_to(root)
-                if any(part.startswith(".") for part in relative.parts):
-                    continue
-                base = clean(str(relative))
-                for doc in read(path, warnings):
-                    source = base
-                    parent = ""
-                    if doc.attachment:
-                        parent = base
-                        source += " → " + clean(doc.attachment)
-                    if doc.message_id:
-                        message_ids.setdefault(doc.message_id, base)
-                    if doc.reply_to:
-                        replies[base] = doc.reply_to
-                    title = clean(doc.title)
-                    for passage in passages(doc.body or title):
-                        self.db.execute(
-                            "INSERT INTO chunks VALUES (?,?,?,?,?,?)",
-                            (
-                                " ".join(tokens(title)),
-                                " ".join(tokens(passage)),
-                                clean(title + " — " + passage),
-                                source,
-                                parent,
-                                int(doc.quoted),
-                            ),
-                        )
+            for name, root in roots.items():
+                for path in sorted(root.rglob("*")):
+                    if path.is_symlink() or not path.is_file() or path.name.startswith("."):
+                        continue
+                    relative = path.relative_to(root)
+                    if any(part.startswith(".") for part in relative.parts):
+                        continue
+                    base = clean(str(Path(name) / relative))
+                    for doc in read(path, warnings):
+                        source = base
+                        parent = ""
+                        if doc.attachment:
+                            parent = base
+                            source += " → " + clean(doc.attachment)
+                        if doc.message_id:
+                            message_ids.setdefault(doc.message_id, base)
+                        if doc.reply_to:
+                            replies[base] = doc.reply_to
+                        title = clean(doc.title)
+                        for passage in passages(doc.body or title):
+                            self.db.execute(
+                                "INSERT INTO chunks VALUES (?,?,?,?,?,?)",
+                                (
+                                    " ".join(tokens(title)),
+                                    " ".join(tokens(passage)),
+                                    clean(title + " — " + passage),
+                                    source,
+                                    parent,
+                                    int(doc.quoted),
+                                ),
+                            )
             if self.encoder is not None:
                 from .neural import VectorIndex
 

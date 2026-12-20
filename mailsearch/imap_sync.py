@@ -56,6 +56,19 @@ def export(client, destination, *, limit=500):
     return root, downloaded, skipped
 
 
+def sync(destination, host, user, password, port=993, limit=500):
+    target = destination.expanduser().resolve()
+    account = f"{host}:{port}/{user}"
+    import hashlib
+
+    folder = target / hashlib.sha256(account.encode()).hexdigest()[:24]
+    with imaplib.IMAP4_SSL(
+        host, port, ssl_context=ssl.create_default_context(), timeout=40
+    ) as client:
+        client.login(user, password)
+        return export(client, folder, limit=limit)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Скачать копии из INBOX по IMAPS")
     parser.add_argument("destination", type=Path)
@@ -65,16 +78,9 @@ def main():
     parser.add_argument("--limit", type=int, default=500)
     args = parser.parse_args()
     password = os.getenv("MAILSEARCH_IMAP_PASSWORD") or getpass.getpass("Пароль приложения: ")
-    target = args.destination.expanduser().resolve()
-    account = f"{args.host}:{args.port}/{args.user}"
-    import hashlib
-
-    folder = target / hashlib.sha256(account.encode()).hexdigest()[:24]
-    with imaplib.IMAP4_SSL(
-        args.host, args.port, ssl_context=ssl.create_default_context(), timeout=40
-    ) as client:
-        client.login(args.user, password)
-        root, new, skipped = export(client, folder, limit=args.limit)
+    root, new, skipped = sync(
+        args.destination, args.host, args.user, password, args.port, args.limit
+    )
     print(f"{root} · новых {new} · пропусков {skipped}")
 
 
