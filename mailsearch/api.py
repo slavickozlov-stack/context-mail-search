@@ -33,7 +33,7 @@ def configured_index():
         encoder = Encoder(root, name)
     if os.getenv("MAILSEARCH_RERANK") == "1":
         from .neural import Reranker
-        reranker = Reranker(root / "reranker")
+        reranker = Reranker(root / "rank-int8")
     return Index(encoder=encoder, reranker=reranker,
                  ann=os.getenv("MAILSEARCH_ANN") == "1",
                  minimum=float(os.environ["MAILSEARCH_MINIMUM"])

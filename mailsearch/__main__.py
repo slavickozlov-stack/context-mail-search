@@ -28,7 +28,7 @@ def main():
         if args.encoder:
             encoder = Encoder(args.models, args.encoder)
         if args.rerank:
-            reranker = Reranker(args.models / "reranker")
+            reranker = Reranker(args.models / "rank-int8")
     idx = Index(encoder=encoder, ann=args.ann, reranker=reranker, minimum=args.threshold)
     try:
         warnings = idx.rebuild(args.folder)
