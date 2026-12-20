@@ -69,7 +69,6 @@ class Index:
                 if any(part.startswith(".") for part in relative.parts):
                     continue
                 base = clean(str(relative))
-                names = Counter()
                 try:
                     for doc in read(path, warnings):
                         source = base
@@ -77,9 +76,6 @@ class Index:
                         if doc.attachment:
                             parent = base
                             source += " → " + clean(doc.attachment)
-                            names[source] += 1
-                            if names[source] > 1:
-                                source += f" ({names[source]})"
                         title = clean(doc.title)
                         for passage in passages(doc.body or title):
                             self.db.execute(

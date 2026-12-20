@@ -8,9 +8,11 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from .formats import EXTRA, sections, check_office
+
 MAX_BYTES = 16 * 1024 * 1024
 TEXT = {".txt", ".md", ".csv", ".html", ".htm"}
-SUPPORTED = TEXT | {".docx", ".eml"}
+SUPPORTED = TEXT | EXTRA | {".docx", ".eml", ".zip"}
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,8 @@ class Document:
     title: str
     body: str
     attachment: str = ""
+    message_id: str = ""
+    reply_to: str = ""
 
 
 class VisibleText(HTMLParser):
@@ -50,6 +54,7 @@ def html_text(content):
 
 def extract(data, suffix, charset=None):
     if suffix == ".docx":
+        check_office(data)
         with ZipFile(BytesIO(data)) as archive:
             with archive.open("word/document.xml") as stream:
                 raw = stream.read(MAX_BYTES + 1)
@@ -62,6 +67,33 @@ def extract(data, suffix, charset=None):
     return html_text(text) if suffix in {".html", ".htm"} else text
 
 
+def unpack(data, name, warnings, *, attachment="", charset=None):
+    suffix = Path(name).suffix.lower()
+    def warn(reason):
+        warnings.append(f"{name}: {reason}")
+    if suffix == ".zip":
+        check_office(data)
+        with ZipFile(BytesIO(data)) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                ext = Path(info.filename).suffix.lower()
+                if info.file_size > MAX_BYTES or ext not in TEXT | EXTRA | {".docx"}:
+                    warn(f"{info.filename}: пропуск по размеру или формату")
+                    continue
+                member = name + " / " + info.filename
+                try:
+                    yield from unpack(archive.read(info), member, warnings, attachment=member)
+                except Exception as exc:
+                    warn(f"{member}: {exc}")
+    elif suffix in EXTRA:
+        for location, text in sections(data, suffix, warn):
+            yield Document(f"{name} · {location}", text, attachment)
+    else:
+        yield Document(name if attachment else Path(name).stem,
+                       extract(data, suffix, charset), attachment)
+
+
 def read(path: Path, warnings):
     suffix = path.suffix.lower()
     if suffix not in SUPPORTED:
@@ -72,7 +104,7 @@ def read(path: Path, warnings):
     if len(raw) > MAX_BYTES:
         raise ValueError("Файл больше 16 МиБ")
     if suffix != ".eml":
-        yield Document(path.stem, extract(raw, suffix))
+        yield from unpack(raw, path.name, warnings)
         return
     message = BytesParser(policy=policy.default).parsebytes(raw)
     body = message.get_body(preferencelist=("plain", "html"))
@@ -81,16 +113,25 @@ def read(path: Path, warnings):
         text = body.get_content()
         if body.get_content_subtype() == "html":
             text = html_text(text)
-    yield Document(str(message.get("Subject", "")), text)
+    yield Document(str(message.get("Subject", "")), text,
+                   message_id=str(message.get("Message-ID", "")).strip(),
+                   reply_to=str(message.get("In-Reply-To", "")).strip())
+    names = set()
     for i, part in enumerate(message.iter_attachments(), start=1):
         name = part.get_filename() or f"part-{i}"
+        original = name
+        number = 1
+        while name in names:
+            number += 1
+            name = f"{Path(original).stem} ({number}){Path(original).suffix}"
+        names.add(name)
         ext = Path(name).suffix.lower()
-        if ext not in TEXT | {".docx"}:
+        if ext not in SUPPORTED - {".eml"}:
             warnings.append(f"{path.name} → {name}: формат вложения не поддерживается")
             continue
         try:
-            content = extract(part.get_payload(decode=True) or b"", ext, part.get_content_charset())
+            yield from unpack(part.get_payload(decode=True) or b"", name, warnings,
+                              attachment=name, charset=part.get_content_charset())
         except Exception as exc:
             warnings.append(f"{path.name} → {name}: {exc}")
             continue
-        yield Document(name, content, name)
