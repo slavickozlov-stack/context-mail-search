@@ -87,3 +87,10 @@ class VectorIndex:
                   else self.matrix[ids]) @ q
         order = np.lexsort((ids, -scores))[:limit]
         return [(self.rows[ids[i]], float(scores[i])) for i in order if scores[i] >= minimum]
+
+
+class Reranker(Model):
+    def score(self, query, passages):
+        pairs = [(query, passage) for passage in passages]
+        return [float(score) for logits, _ in self._infer(pairs)
+                for score in logits.reshape(-1)]

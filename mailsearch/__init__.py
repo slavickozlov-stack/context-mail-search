@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sqlite3
 
+from .ranking import fuse, rerank
 from .readers import read
 from .terms import ALIASES, STOP, phrase, tokens
 
@@ -16,6 +17,8 @@ class Hit:
     group: str
     snippet: str
     reason: str
+    score: float = 0.0
+    pair_score: float | None = None
 
 
 def passages(text):
@@ -31,7 +34,18 @@ def clean(text):
 
 
 class Index:
-    def __init__(self):
+    def __init__(self, *, encoder=None, ann=False, reranker=None, depth=30,
+                 minimum=None, candidates=100):
+        if depth < 1 or candidates < 1:
+            raise ValueError("Глубина поиска должна быть положительной")
+        self.encoder = encoder
+        self.ann = ann
+        self.reranker = reranker
+        self.depth = depth
+        self.candidates = candidates
+        self.minimum = minimum if minimum is not None else (
+            0.80 if getattr(encoder, "name", "") == "e5" else 0.45)
+        self.vectors = None
         self.db = sqlite3.connect(":memory:")
         self.db.row_factory = sqlite3.Row
         self.db.execute("""CREATE VIRTUAL TABLE chunks USING fts5(
@@ -74,6 +88,12 @@ class Index:
                                  clean(title + " — " + passage), source, parent))
                 except Exception as exc:
                     warnings.append(f"{base}: {exc}")
+            if self.encoder is not None:
+                from .neural import VectorIndex
+                rows = list(self.db.execute("SELECT * FROM chunks ORDER BY rowid"))
+                vectors = VectorIndex(self.encoder, rows, ann=self.ann)
+        if self.encoder is not None:
+            self.vectors = vectors
         return [clean(w) for w in warnings]
 
     def _match(self, expression):
@@ -101,31 +121,48 @@ class Index:
         return sorted((w for w in counts if counts[w] >= 2),
                       key=lambda w: (-counts[w], w))[:6]
 
-    def search(self, query, *, exact=False):
+    def search(self, query, *, exact=False, mode="hybrid", exhaustive=False):
         words = list(tokens(query))
         if not words:
             raise ValueError("Введите слово или фразу")
+        if mode not in {"hybrid", "lexical", "dense"}:
+            raise ValueError("Неизвестный режим")
+        if mode == "dense" and self.vectors is None:
+            raise ValueError("Нужна векторная модель")
         direct = list(self._match(phrase(words)))
-        hits, parents = {}, {}
+        literal, aliases, context, semantic = [], [], [], []
+        parents = {}
 
-        def collect(rows, group, reason):
-            for row in rows:
-                name = row["source"]
-                if name in hits:
-                    continue
-                hits[name] = Hit(name, group, row["raw"], reason)
-                if row["parent"]:
-                    parents.setdefault(row["parent"], Hit(
-                        row["parent"], "related", row["raw"], "Совпадение во вложении " + name))
+        def add(bucket, row, group, reason):
+            name = row["source"]
+            bucket.append(Hit(name, group, row["raw"], reason))
+            if row["parent"]:
+                parents.setdefault(row["parent"], Hit(
+                    row["parent"], "related", row["raw"], "Совпадение во вложении " + name))
 
-        collect(direct, "direct", "Слово или словоформа")
-        if not exact and len(words) == 1:
+        if exact or mode != "dense":
+            for row in direct:
+                add(literal, row, "direct", "Слово или словоформа")
+        if exact:
+            return fuse([(1, literal)])
+        if mode != "dense" and len(words) == 1:
             for alias in ALIASES.get(words[0], ()):
-                collect(self._match(phrase(tokens(alias))), "context", "Словарь · " + alias)
+                for row in self._match(phrase(tokens(alias))):
+                    add(aliases, row, "context", "Словарь · " + alias)
             for x, y in combinations(self._neighbors(direct, words[0]), 2):
                 expression = f'body : NEAR("{x}" "{y}", 12)'
-                collect(self._match(expression), "context", f"Общий контекст · {x}, {y}")
-        if not exact:
-            for name, hit in parents.items():
-                hits.setdefault(name, hit)
-        return list(hits.values())
+                for row in self._match(expression):
+                    add(context, row, "context", f"Общий контекст · {x}, {y}")
+        if mode != "lexical" and self.vectors is not None:
+            count = len(self.vectors.rows) if exhaustive else self.candidates
+            for row, value in self.vectors.search(query, count, self.minimum, exhaustive):
+                add(semantic, row, "context", f"{self.encoder.name} · cosine {value:.3f}")
+
+        # IDs favor literal matches. Never truncate the full lexical list.
+        code = any(c.isdigit() for c in query)
+        hits = fuse([(3 if code else 1.2, literal), (1.0, semantic),
+                     (0.9, aliases), (0.6, context)])
+        if self.reranker is not None:
+            hits = rerank(query, hits, self.reranker, self.depth)
+        present = {h.source for h in hits}
+        return hits + [p for name, p in parents.items() if name not in present]
