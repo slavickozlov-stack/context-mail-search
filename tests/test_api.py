@@ -201,7 +201,17 @@ class ApiTest(TestCase):
         from mailsearch.api import create_app
 
         path, rules = self.configure()
-        (self.root / "link").symlink_to(self.root / "first", target_is_directory=True)
+        link, target = self.root / "link", self.root / "first"
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            # Windows can create directory junctions without the symlink privilege.
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+        self.assertTrue(link.samefile(target))
         for folder in ("", "..", "link", "../first", str(self.root)):
             rules[0]["folder"] = folder
             path.write_text(json.dumps(rules))

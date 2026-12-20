@@ -94,16 +94,20 @@ class DesktopTest(TestCase):
 
     def test_persistent_snapshot_and_removal(self):
         docs = self.root / "docs"
-        docs.mkdir()
-        (docs / "order.txt").write_text("Орион", encoding="utf-8")
+        order = docs / "orders" / "order.txt"
+        order.parent.mkdir(parents=True)
+        order.write_text("Орион", encoding="utf-8")
         self.ws.folder(docs)
-        self.assertEqual(self.ws.snapshot.stat().st_mode & 0o077, 0)
+        self.assertTrue(self.ws.snapshot.is_file())
+        # Windows access control lists are not represented by POSIX mode bits.
+        if os.name == "posix":
+            self.assertEqual(self.ws.snapshot.stat().st_mode & 0o077, 0)
         new = Workspace(self.ws.home, self.ws.models)
         self.addCleanup(new.close)
         with patch("mailsearch.Index.rebuild_sources", side_effect=AssertionError):
             new.resume()
-        self.assertEqual(len(new.search("Орион", True)), 1)
-        (docs / "order.txt").unlink()
+        self.assertEqual([h.source for h in new.search("Орион", True)], ["Папка/orders/order.txt"])
+        order.unlink()
         new.resume()
         self.assertFalse(new.search("Орион", True))
         new.update({})

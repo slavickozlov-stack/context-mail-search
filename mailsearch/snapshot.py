@@ -19,6 +19,9 @@ def fingerprint(sources, models):
         digest.update(json.dumps(value, ensure_ascii=True).encode() + b"\n")
 
     add(SCHEMA)
+    if os.name == "nt":
+        # Rebuild Windows snapshots that stored backslashes in source IDs.
+        add("posix-source-ids")
     for dependency in (
         "pymorphy3",
         "pymorphy3-dicts-ru",

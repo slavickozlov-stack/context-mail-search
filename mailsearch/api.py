@@ -100,7 +100,8 @@ def permissions():
             or Path(name).name != name
             or folder.is_symlink()
             or not folder.is_dir()
-            or folder.resolve().parent != root
+            or folder.parent != root
+            or folder.resolve() != folder
         ):
             raise RuntimeError("Разрешены только отдельные подкаталоги корневой папки")
         grants[key] = Permission(folder, rule["role"] == "editor")

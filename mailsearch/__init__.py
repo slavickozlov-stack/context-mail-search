@@ -92,7 +92,8 @@ class Index:
                     relative = path.relative_to(root)
                     if any(part.startswith(".") for part in relative.parts):
                         continue
-                    base = clean(str(Path(name) / relative))
+                    # Source IDs use "/" on every platform, including in desktop snapshots.
+                    base = clean((Path(name) / relative).as_posix())
                     for doc in read(path, warnings):
                         source = base
                         parent = ""
